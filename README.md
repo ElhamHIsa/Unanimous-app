@@ -29,3 +29,5 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 ### 5. Results
 - **Your decisions**: a summary of your choices, shown while you wait for others to finish.
 - **Results**: depending on the room mode, the app shows the winning option, tied options, or, if a Unanimous room has no agreement, sends the group back to prompting.
+
+See the [proposed data model and architecture](docs/design.md) for the diagrams behind this flow.
