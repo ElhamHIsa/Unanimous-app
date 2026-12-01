@@ -11,12 +11,14 @@ erDiagram
     USER {
         string id PK
         boolean isAnonymous
+        timestamp createdAt "Managed by Better Auth"
     }
     ROOM {
         string id PK
         string join_code UK
         string decision_mode
-        string phase
+        enum phase "lobby, prompting, voting, completed"
+        timestamptz created_at
     }
     PARTICIPANT {
         string id PK
@@ -24,30 +26,34 @@ erDiagram
         string user_id FK
         string display_name
         string role
+        timestamptz created_at
     }
     ROOM_OPTION {
         string id PK
         string room_id FK
         string title
         string details
+        timestamptz created_at
     }
     VOTE {
         string participant_id PK, FK
         string option_id PK, FK
-        string decision
+        boolean accepted "NOT NULL"
+        timestamptz created_at
     }
     FEEDBACK {
         string id PK
         string participant_id FK
         string option_context
-        string decision
+        boolean accepted "NOT NULL"
         string reason
+        timestamptz created_at
     }
 ```
 
 `USER` is the Better Auth identity, including for guests. A guest joins with a code and nickname without signing up: the app gets an anonymous session, then the backend creates one participant per `(room_id, user_id)`. The nickname is for display, not proof of identity.
 
-Each room has one host. **Start room** locks the participant list, including during retries. Existing participants can reconnect, but nobody new can join. Each participant can accept or reject each current option in their room once. Swiping up reads the details without casting a vote.
+Each room has one host. **Start room** locks the participant list, including during retries. Existing participants can reconnect, but nobody new can join. Each participant can vote once per current option: `accepted` is `true` for a right swipe and `false` for a left swipe. No vote row means the participant has not voted on that option. Swiping up reads the details without casting a vote.
 
 Feedback is optional and stores its own context (for example, *restaurant, reject, too expensive*). It does not depend on an option or vote surviving a retry. Guest feedback stays within its room; the host sees an anonymous group summary, not individual reasons.
 
