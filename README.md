@@ -31,3 +31,5 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 - **Results**: depending on the room mode, the app shows the winning option, tied options, or, if a Unanimous room has no agreement, sends the group back to prompting.
 
 See the [data model](docs/erd.md) and [architecture](docs/architecture.md) for the diagrams behind this flow.
+
+For the playable guest-only prototype, see the [mock API endpoints and Render setup](backend/api/README.md).
