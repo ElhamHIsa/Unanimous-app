@@ -14,8 +14,8 @@ router.get('/rooms/:roomId/feedback', async (req, res) => {
 router.post('/participants/:participantId/feedback', async (req, res) => {
   requireFields(req.body, ['optionContext', 'accepted']);
   requireBooleans(req.body, ['accepted']);
-  const { optionContext, accepted, reason } = req.body;
-  res.status(201).json(await Feedback.create({ participantId: req.params.participantId, optionContext, accepted, reason }));
+  const { optionContext, accepted, reason, round } = req.body;
+  res.status(201).json(await Feedback.create({ participantId: req.params.participantId, optionContext, accepted, reason, round }));
 });
 
 router.get('/feedback/:id', async (req, res) => {

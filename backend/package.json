@@ -1,17 +1,21 @@
 {
-  "name": "unanimous-mock-api",
-  "version": "0.1.0",
+  "name": "unanimous-server",
+  "version": "1.0.0",
   "private": true,
-  "type": "module",
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "start": "node src/server.ts",
+    "dev": "node --watch src/server.ts",
+    "migrate": "node migrate.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
+    "dotenv": "^17.2.3",
     "express": "^5.1.0",
-    "pg": "^8.16.0",
+    "pg": "^8.23.1",
     "ws": "^8.18.0"
   },
   "devDependencies": {

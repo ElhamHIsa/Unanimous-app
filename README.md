@@ -32,4 +32,4 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 
 See the [data model](docs/erd.md) and [architecture](docs/architecture.md) for the diagrams behind this flow.
 
-For the playable guest-only prototype, see the [mock API endpoints and Render setup](backend/api/README.md).
+For the playable guest-only prototype, see the [mock API endpoints and Render setup](backend/README.md).

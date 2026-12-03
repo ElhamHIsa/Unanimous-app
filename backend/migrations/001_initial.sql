@@ -1,6 +1,6 @@
 -- Unanimous: initial schema (see docs/erd.md)
--- Run once against an empty database, e.g.:
---   psql "host=$DB_URL port=$DB_PORT user=$DB_USER dbname=$DB_NAME sslmode=require" -f migration.sql
+-- Applied by:
+--   npm run migrate
 
 BEGIN;
 

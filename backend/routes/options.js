@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const RoomOption = require('../models/roomOption');
-const { requireFields, found } = require('../middleware/validate');
+const { requireFields, requireBooleans, found } = require('../middleware/validate');
 
 router.get('/rooms/:roomId/options', async (req, res) => {
   res.json(await RoomOption.findByRoom(req.params.roomId));
@@ -8,8 +8,9 @@ router.get('/rooms/:roomId/options', async (req, res) => {
 
 router.post('/rooms/:roomId/options', async (req, res) => {
   requireFields(req.body, ['title']);
-  const { title, details } = req.body;
-  res.status(201).json(await RoomOption.create({ roomId: req.params.roomId, title, details }));
+  requireBooleans(req.body, ['published']);
+  const { title, details, published, position } = req.body;
+  res.status(201).json(await RoomOption.create({ roomId: req.params.roomId, title, details, published, position }));
 });
 
 // Clears all of a room's options and their votes (Unanimous retry)
@@ -22,6 +23,7 @@ router.get('/options/:id', async (req, res) => {
 });
 
 router.patch('/options/:id', async (req, res) => {
+  requireBooleans(req.body, ['published']);
   res.json(found(await RoomOption.update(req.params.id, req.body ?? {}), 'Option'));
 });
 
