@@ -1,0 +1,1 @@
+// Options preview before swiping

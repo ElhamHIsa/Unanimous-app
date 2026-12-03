@@ -1,0 +1,1 @@
+// Option details (swipe up)
