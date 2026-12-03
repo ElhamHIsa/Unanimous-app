@@ -1,0 +1,56 @@
+// vote table (see docs/erd.md). A vote is identified by (participantId, optionId).
+const pool = require('../db');
+
+const COLUMNS = `participant_id AS "participantId", option_id AS "optionId", accepted, created_at AS "createdAt"`;
+
+// accepted: true = right swipe, false = left swipe. Fails if the participant already voted on the option.
+async function create({ participantId, optionId, accepted }) {
+  const { rows } = await pool.query(
+    `INSERT INTO vote (participant_id, option_id, accepted) VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
+    [participantId, optionId, accepted]
+  );
+  return rows[0];
+}
+
+async function find(participantId, optionId) {
+  const { rows } = await pool.query(
+    `SELECT ${COLUMNS} FROM vote WHERE participant_id = $1 AND option_id = $2`,
+    [participantId, optionId]
+  );
+  return rows[0] || null;
+}
+
+async function findByParticipant(participantId) {
+  const { rows } = await pool.query(
+    `SELECT ${COLUMNS} FROM vote WHERE participant_id = $1 ORDER BY created_at`,
+    [participantId]
+  );
+  return rows;
+}
+
+async function findByOption(optionId) {
+  const { rows } = await pool.query(
+    `SELECT ${COLUMNS} FROM vote WHERE option_id = $1 ORDER BY created_at`,
+    [optionId]
+  );
+  return rows;
+}
+
+// Returns null if the vote doesn't exist
+async function update(participantId, optionId, { accepted }) {
+  const { rows } = await pool.query(
+    `UPDATE vote SET accepted = $3 WHERE participant_id = $1 AND option_id = $2 RETURNING ${COLUMNS}`,
+    [participantId, optionId, accepted]
+  );
+  return rows[0] || null;
+}
+
+async function remove(participantId, optionId) {
+  const { rowCount } = await pool.query(
+    `DELETE FROM vote WHERE participant_id = $1 AND option_id = $2`,
+    [participantId, optionId]
+  );
+  return rowCount > 0;
+}
+
+module.exports = { create, find, findByParticipant, findByOption, update, remove };
