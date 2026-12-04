@@ -1,16 +1,42 @@
-// Design tokens, picked from the landing page mockup.
+// Design tokens. Colors and sizes are the exact values from the Figma file.
 
 export const colors = {
-  cream: '#E9E1BD', // app background
-  navy: '#22405A',
-  orange: '#E8913A',
+  cream: '#EAE2B7', // landing page background
+  navy: '#003049', // main text, primary buttons
+  orange: '#F77F00', // accent buttons, back arrow
+  yellow: '#FFC14B', // background of the in-app screens
+  creamLight: '#F7F2D9',
+  sky: '#DEF4FF', // info cards (e.g. "Host is prompting")
+  red: '#D62828', // reject
+  green: '#2A9D5C', // accept
   white: '#FFFFFF',
+  borderSoft: '#E6E1ED',
+  navyMuted: '#5C7A8A', // inactive tab icons, secondary text
 } as const;
 
-// Font family names, as registered with useFonts() in src/app/(auth)/welcome.tsx.
-// Placeholders matched by eye: swap for the exact fonts from the Figma file.
 export const fonts = {
+  // Landing page fonts (loaded in src/app/(auth)/welcome.tsx).
   logoAI: 'BungeeOutline_400Regular',
   logoDeal: 'PinyonScript_400Regular',
   button: 'JosefinSans_400Regular',
+  // App text (loaded in src/app/_layout.tsx). Use these instead of fontWeight:
+  // custom fonts need one family per weight on Android.
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
+} as const;
+
+export const fontSize = { xs: 11, sm: 13, md: 15, lg: 20, xl: 28, xxl: 40 } as const;
+
+export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32, xxxl: 48 } as const;
+
+export const radius = { sm: 12, md: 14, lg: 20, pill: 999 } as const;
+
+export const layout = {
+  controlHeight: 56, // buttons and inputs, as in Figma
+  maxContentWidth: 480, // phone-width column, centered on big screens
+  wideContentWidth: 960, // screens that use two columns on desktop
+  desktopBreakpoint: 768,
+  smallPhoneBreakpoint: 360,
 } as const;

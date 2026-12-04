@@ -1,5 +1,14 @@
-// Your decisions, while waiting for others
-// TODO: build this screen
+// Your decisions, while waiting for others (real screen in step 6)
+import { useLocalSearchParams } from 'expo-router';
+import PlaceholderScreen from '@/components/PlaceholderScreen';
+
 export default function DecisionsScreen() {
-  return null;
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <PlaceholderScreen
+      title="Your decisions"
+      step={6}
+      links={[{ label: 'Everyone finished: results', href: { pathname: '/room/[id]/results', params: { id } } }]}
+    />
+  );
 }
