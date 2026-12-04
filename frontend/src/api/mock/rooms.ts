@@ -108,6 +108,13 @@ function snapshot(room: MockRoom, userId: string): Room {
     view.draft = room.draft;
     view.retrySummary = room.retrySummary;
   }
+
+  if (room.phase === 'completed') {
+    view.acceptCounts = Object.fromEntries(
+      room.options.map((o) => [o.id, room.votes.filter((v) => v.optionId === o.id && v.accepted).length]),
+    );
+  }
+
   return JSON.parse(JSON.stringify(view)) as Room;
 }
 
