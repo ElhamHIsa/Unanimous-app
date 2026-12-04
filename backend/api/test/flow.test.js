@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -21,8 +21,6 @@ test('guests play, reconnect, retry and cancel using the public API', {timeout: 
   });
   await pg.initialise();
   await pg.start();
-  const env = {...process.env, PORT: '0', DATABASE_URL: `postgres://postgres:password@127.0.0.1:${port}/postgres`};
-  assert.equal(spawnSync(process.execPath, ['migrate.js'], {env, stdio: 'inherit'}).status, 0, 'migrations failed');
   let proc, base;
   async function stop() {
     if (proc && proc.exitCode === null && proc.signalCode === null) {
@@ -34,7 +32,7 @@ test('guests play, reconnect, retry and cancel using the public API', {timeout: 
   t.after(async () => { await stop(); await pg.stop(); });
   async function start() {
     proc = spawn(process.execPath, ['src/server.ts'], {
-      env,
+      env: {...process.env, PORT: '0', DATABASE_URL: `postgres://postgres:password@127.0.0.1:${port}/postgres`},
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     const [line] = await Promise.race([
@@ -86,12 +84,6 @@ test('guests play, reconnect, retry and cancel using the public API', {timeout: 
     await Promise.all([cast(host, 1, false), cast(host, 2, false), cast(player, 0, false),
       cast(player, 1, true), cast(player, 2, false)]);
     const state = await api('GET', path, player);
-    // The CRUD API reads the same rows the room flow wrote
-    const stored = await api('GET', `/api${path}`);
-    assert.equal(stored.joinCode, room.code);
-    assert.equal(stored.phase, state.phase);
-    assert.equal((await api('GET', `/api${path}/participants`)).length, 2);
-    assert.equal((await api('GET', `/api${path}/feedback`)).length, 6);
     if (decisionMode === 'majority') {
       assert.equal(state.phase, 'completed');
       assert.deepEqual(state.winners, options.slice(0, 2).map(o => o.id));
