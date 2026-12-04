@@ -29,6 +29,12 @@ export const colors = {
   tile: '#E8DFC0', // initials tiles in room lists
   creamBorder: '#CEC7A3', // dividers and card borders on cream
   inputBorder: '#DDE0E1', // input border on cream screens
+
+  // Room screens, from Figma
+  brownDark: '#422400', // text on orange buttons (readable, unlike white)
+  backdrop: 'rgba(38, 23, 3, 0.44)', // behind pop-ups
+  badge: '#F0F2F1', // "Host" / "You" badges
+  composerBorder: '#D9DDD3', // chat message box
 } as const;
 
 export const fonts = {
