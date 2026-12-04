@@ -1,0 +1,309 @@
+// Mock room endpoints: the same rules and errors as backend/src/room.ts, running inside the app.
+// Two pretend players ("bots") join your rooms and vote, so you can test the whole flow alone.
+import { ApiError } from '../client';
+import type { Room, RoomsApi, RoomSummary } from '../types';
+import { userForToken } from './auth';
+import { db, delay, newId, save, type MockRoom } from './db';
+
+const BOT_NAMES = ['Jamie', 'Morgan'];
+
+// What the mock "planning assistant" suggests. Each prompt gets the next set.
+const IDEA_SETS: [title: string, details: string][][] = [
+  [
+    ['The Classic Burger', 'Smash burgers, crispy fries and milkshakes. About $15 a person, 10 minutes away. Open until 11 pm.'],
+    ['Margherita Pizza Co.', 'Wood-fired pizzas to share and a big patio. About $18 a person, 15 minutes away.'],
+    ['Taco Truck Night', 'Street tacos and horchata at the food truck park. About $10 a person, 5 minutes away.'],
+    ['Sushi Bar', 'Rolls, ramen and a long counter for groups. About $25 a person, 20 minutes away.'],
+  ],
+  [
+    ['Picnic & lawn games', 'Bring food to the park, with frisbee and cornhole. Free, about 2–3 hours.'],
+    ['Sunset hike', 'An easy 3-mile loop with a view at the top. Free, about 2 hours.'],
+    ['Kayak rental', 'Paddle the river in pairs. About $20 a person for 2 hours.'],
+    ['Botanical garden', 'A slow walk through the greenhouses and gardens. About $8 a person.'],
+  ],
+  [
+    ['Board game café', 'Hundreds of games and snacks. About $10 a person, 3 hours at a table.'],
+    ['Bowling', 'Two games, shoes included. About $15 a person.'],
+    ['Escape room', 'A 60-minute puzzle room for up to 8 people. About $30 a person.'],
+    ['Movie night', 'Pick a film at the theater downtown. About $12 a person.'],
+  ],
+];
+
+// ---- helpers ---------------------------------------------------------------
+
+function requireText(value: unknown, field: string, limit: number) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > limit) {
+    throw new ApiError(400, `Expected ${field} (1-${limit} characters)`);
+  }
+  return value.trim();
+}
+
+function findRoom(roomId: string) {
+  const room = db.rooms.find((r) => r.id === roomId);
+  if (!room) throw new ApiError(404, 'Room not found');
+  return room;
+}
+
+function seat(room: MockRoom, userId: string) {
+  const member = room.members.find((m) => m.userId === userId);
+  if (!member) throw new ApiError(403, 'Not a room member');
+  return member;
+}
+
+function newCode() {
+  let code: string;
+  do {
+    code = Array.from({ length: 8 }, () => '0123456789ABCDEF'[Math.floor(Math.random() * 16)]).join('');
+  } while (db.rooms.some((r) => r.code === code));
+  return code;
+}
+
+// Majority: every option tied for the most accepts. Unanimous: every option everyone accepted.
+function tally(room: MockRoom) {
+  const counts = room.options.map((o) => room.votes.filter((v) => v.optionId === o.id && v.accepted).length);
+  const target = room.decisionMode === 'unanimous' ? room.members.length : Math.max(...counts);
+  return room.options.filter((_, i) => counts[i] === target).map((o) => o.id);
+}
+
+// The room as one user sees it (host-only fields only for the host), copied so screens can't edit the "database".
+function snapshot(room: MockRoom, userId: string): Room {
+  const me = seat(room, userId);
+  const view: Room = {
+    id: room.id,
+    code: room.code,
+    decisionMode: room.decisionMode,
+    phase: room.phase,
+    round: room.round,
+    roster: room.members.map(({ userId: id, displayName, role }) => ({ id, displayName, role })),
+    options: room.options,
+    winners: room.winners,
+    ownVotes: room.votes.filter((v) => v.userId === userId).map((v) => ({ option: v.optionId, accepted: v.accepted })),
+    progress: { cast: room.votes.length, required: room.options.length * room.members.length },
+  };
+  if (me.role === 'host') {
+    view.conversation = room.conversation;
+    view.draft = room.draft;
+    view.retrySummary = room.retrySummary;
+  }
+  return JSON.parse(JSON.stringify(view)) as Room;
+}
+
+// ---- live updates (stands in for the WebSocket) ---------------------------
+
+const listeners = new Map<string, Set<() => void>>();
+
+// Call after every change to a room: saves, tells subscribers, lets the bots react.
+function touch(room: MockRoom) {
+  room.updatedAt = Date.now();
+  save();
+  listeners.get(room.id)?.forEach((onChange) => onChange());
+  scheduleBots(room);
+}
+
+// ---- votes and rounds -----------------------------------------------------
+
+function recordVote(room: MockRoom, userId: string, optionId: string, accepted: boolean, reason?: string) {
+  room.votes.push({ userId, optionId, accepted });
+  const option = room.options.find((o) => o.id === optionId);
+  if (reason && option) room.feedback.push({ round: room.round, optionTitle: option.title, accepted, reason });
+  if (room.votes.length === room.members.length * room.options.length) finishRound(room);
+  touch(room);
+}
+
+function finishRound(room: MockRoom) {
+  const winners = tally(room);
+  if (winners.length) {
+    room.phase = 'completed';
+    room.winners = winners;
+    return;
+  }
+  // No shared choice: same members, new round. Feedback is kept; options, votes and conversation are cleared.
+  const reasons = room.feedback.filter((f) => f.round === room.round);
+  const rejected = reasons.filter((f) => !f.accepted).length;
+  room.retrySummary = `No shared choice. Reasons submitted: ${rejected} for rejection, ${reasons.length - rejected} for acceptance.`;
+  room.phase = 'prompting';
+  room.round += 1;
+  room.options = [];
+  room.draft = [];
+  room.votes = [];
+  room.conversation = [];
+}
+
+// ---- bots -----------------------------------------------------------------
+
+const scheduled = new Set<string>(); // bot actions that already have a timer
+
+function later(key: string, ms: number, action: () => void) {
+  if (scheduled.has(key)) return;
+  scheduled.add(key);
+  setTimeout(() => {
+    scheduled.delete(key);
+    action();
+  }, ms);
+}
+
+function scheduleBots(room: MockRoom) {
+  const bots = room.members.filter((m) => m.isBot);
+
+  if (room.phase === 'lobby') {
+    for (let i = bots.length; i < BOT_NAMES.length; i++) {
+      later(`${room.id}:join:${i}`, 2500 * (i + 1 - bots.length), () => {
+        const current = db.rooms.find((r) => r.id === room.id);
+        if (!current || current.phase !== 'lobby' || current.members.filter((m) => m.isBot).length > i) return;
+        current.members.push({ userId: `bot-${newId()}`, displayName: BOT_NAMES[i], role: 'guest', isBot: true });
+        touch(current);
+      });
+    }
+  }
+
+  if (room.phase === 'voting') {
+    for (const bot of bots) {
+      room.options.forEach((option, index) => {
+        if (room.votes.some((v) => v.userId === bot.userId && v.optionId === option.id)) return;
+        later(`${room.id}:vote:${bot.userId}:${option.id}`, 1500 + index * 1200 + Math.random() * 1500, () => {
+          const current = db.rooms.find((r) => r.id === room.id);
+          if (!current || current.phase !== 'voting' || !current.options.some((o) => o.id === option.id)) return;
+          if (current.votes.some((v) => v.userId === bot.userId && v.optionId === option.id)) return;
+          recordVote(current, bot.userId, option.id, Math.random() < 0.65);
+        });
+      });
+    }
+  }
+}
+
+// ---- host actions ---------------------------------------------------------
+
+async function hostAction(token: string, roomId: string, action: 'start' | 'prompt' | 'publish' | 'cancel', text?: string) {
+  await delay();
+  const user = userForToken(token);
+  const room = findRoom(roomId);
+  if (seat(room, user.id).role !== 'host') throw new ApiError(403, 'Host only');
+
+  if (action === 'cancel' && room.phase !== 'completed') {
+    room.phase = 'cancelled';
+  } else if (action === 'start' && room.phase === 'lobby') {
+    room.phase = 'prompting';
+  } else if (action === 'prompt' && room.phase === 'prompting') {
+    const asked = requireText(text, 'text', 1000);
+    const ideas = IDEA_SETS[room.conversation.length % IDEA_SETS.length];
+    room.conversation.push({
+      text: asked,
+      reply: `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`,
+    });
+    // Each prompt replaces the draft
+    room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details }));
+  } else if (action === 'publish' && room.phase === 'prompting' && room.draft.length) {
+    room.options = room.draft;
+    room.draft = [];
+    room.phase = 'voting';
+  } else {
+    throw new ApiError(409, `Cannot ${action} in the current room state`);
+  }
+
+  touch(room);
+  return snapshot(room, user.id);
+}
+
+// ---- the API --------------------------------------------------------------
+
+export const mockRooms: RoomsApi = {
+  async create(token, { displayName, decisionMode }) {
+    await delay();
+    const user = userForToken(token);
+    const name = requireText(displayName, 'displayName', 50);
+    if (decisionMode !== 'majority' && decisionMode !== 'unanimous') throw new ApiError(400, 'Invalid decisionMode');
+    const now = Date.now();
+    const room: MockRoom = {
+      id: newId(),
+      code: newCode(),
+      decisionMode,
+      phase: 'lobby',
+      round: 1,
+      members: [{ userId: user.id, displayName: name, role: 'host', isBot: false }],
+      conversation: [],
+      draft: [],
+      options: [],
+      votes: [],
+      feedback: [],
+      winners: [],
+      retrySummary: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    db.rooms.push(room);
+    touch(room);
+    return snapshot(room, user.id);
+  },
+
+  async join(token, { code, displayName }) {
+    await delay();
+    const user = userForToken(token);
+    const joinCode = requireText(code, 'code', 20).toUpperCase();
+    const name = requireText(displayName, 'displayName', 50);
+    const room = db.rooms.find((r) => r.code === joinCode);
+    if (!room) throw new ApiError(404, 'Room not found');
+    // Already a member: you get your seat back. New people can only join the lobby.
+    if (!room.members.some((m) => m.userId === user.id)) {
+      if (room.phase !== 'lobby') throw new ApiError(409, 'Roster locked');
+      room.members.push({ userId: user.id, displayName: name, role: 'guest', isBot: false });
+      touch(room);
+    }
+    return snapshot(room, user.id);
+  },
+
+  async get(token, roomId) {
+    await delay(150);
+    const user = userForToken(token);
+    const room = findRoom(roomId);
+    const view = snapshot(room, user.id);
+    scheduleBots(room); // wake the bots up again after a page refresh
+    return view;
+  },
+
+  async listMine(token): Promise<RoomSummary[]> {
+    await delay();
+    const user = userForToken(token);
+    return db.rooms
+      .filter((r) => r.members.some((m) => m.userId === user.id))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .map((r) => ({
+        id: r.id,
+        code: r.code,
+        decisionMode: r.decisionMode,
+        phase: r.phase,
+        role: seat(r, user.id).role,
+        memberCount: r.members.length,
+        winnerTitles: r.options.filter((o) => r.winners.includes(o.id)).map((o) => o.title),
+        updatedAt: new Date(r.updatedAt).toISOString(),
+      }));
+  },
+
+  start: (token, roomId) => hostAction(token, roomId, 'start'),
+  prompt: (token, roomId, text) => hostAction(token, roomId, 'prompt', text),
+  publish: (token, roomId) => hostAction(token, roomId, 'publish'),
+  cancel: (token, roomId) => hostAction(token, roomId, 'cancel'),
+
+  async vote(token, roomId, optionId, { accepted, reason }) {
+    await delay(150);
+    const user = userForToken(token);
+    const room = findRoom(roomId);
+    seat(room, user.id);
+    if (typeof accepted !== 'boolean') throw new ApiError(400, 'Expected boolean accepted');
+    const note = reason === undefined ? undefined : requireText(reason, 'reason', 500);
+    const previous = room.votes.find((v) => v.userId === user.id && v.optionId === optionId);
+    if (previous?.accepted === accepted) return snapshot(room, user.id); // same vote again: no change
+    if (room.phase !== 'voting' || previous) throw new ApiError(409, 'Vote is locked');
+    if (!room.options.some((o) => o.id === optionId)) throw new ApiError(404, 'Unknown current option');
+    recordVote(room, user.id, optionId, accepted, note);
+    return snapshot(room, user.id);
+  },
+
+  subscribe(_token, roomId, onChange) {
+    const set = listeners.get(roomId) ?? new Set<() => void>();
+    set.add(onChange);
+    listeners.set(roomId, set);
+    return () => {
+      set.delete(onChange);
+    };
+  },
+};
