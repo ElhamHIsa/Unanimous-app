@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { authenticate } from '../auth.ts';
 import { findRoom, insertRoom, updateRoom } from '../db/rooms.ts';
-import { applyHostAction, hostActions, joinRoom, newRoom, type Room } from '../rooms/room.ts';
+import { cancelRoom, joinRoom, newRoom, promptRoom, publishDraft, startRoom, type Room } from '../rooms/room.ts';
 import { snapshot } from '../rooms/snapshot.ts';
 import { recordVote } from '../rooms/voting.ts';
 import { requireText } from '../validation.ts';
@@ -45,15 +45,29 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
     res.json(snapshot(room, res.locals.guestId));
   });
 
-  for (const action of hostActions) {
-    router.post(`/:id/${action}`, async (req, res) => {
-      const guestId = res.locals.guestId;
-      const room = await updateAndNotify('id', req.params.id, room => {
-        applyHostAction(room, guestId, action, req.body?.text);
-      });
-      res.json(snapshot(room, guestId));
-    });
-  }
+  router.post('/:id/start', async (req, res) => {
+    const guestId = res.locals.guestId;
+    const room = await updateAndNotify('id', req.params.id, room => startRoom(room, guestId));
+    res.json(snapshot(room, guestId));
+  });
+
+  router.post('/:id/prompt', async (req, res) => {
+    const guestId = res.locals.guestId;
+    const room = await updateAndNotify('id', req.params.id, room => promptRoom(room, guestId, req.body?.text));
+    res.json(snapshot(room, guestId));
+  });
+
+  router.post('/:id/publish', async (req, res) => {
+    const guestId = res.locals.guestId;
+    const room = await updateAndNotify('id', req.params.id, room => publishDraft(room, guestId));
+    res.json(snapshot(room, guestId));
+  });
+
+  router.post('/:id/cancel', async (req, res) => {
+    const guestId = res.locals.guestId;
+    const room = await updateAndNotify('id', req.params.id, room => cancelRoom(room, guestId));
+    res.json(snapshot(room, guestId));
+  });
 
   router.put('/:id/votes/:optionId', async (req, res) => {
     const guestId = res.locals.guestId;

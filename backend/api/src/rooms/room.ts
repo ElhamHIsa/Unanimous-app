@@ -69,34 +69,38 @@ const sampleRounds = [
   ],
 ];
 
-export const hostActions = ['start', 'prompt', 'publish', 'cancel'] as const;
-type HostAction = typeof hostActions[number];
-
-export function applyHostAction(room: Room, guestId: string, action: HostAction, prompt: unknown) {
+function requireHost(room: Room, guestId: string) {
   if (requireMember(room, guestId).role !== 'host') throw new HttpError(403, 'Host only');
+}
 
-  switch (action) {
-    case 'start':
-      if (room.phase !== 'lobby') break;
-      room.phase = 'prompting';
-      return;
-    case 'prompt':
-      if (room.phase !== 'prompting') break;
-      room.conversation.push({ text: requireText(prompt, 'text', 1000), reply: 'Here are three sample ideas.' });
-      room.draft = sampleRounds[(room.round - 1) % sampleRounds.length].map(([title, details]) => ({
-        id: randomUUID(), title, details,
-      }));
-      return;
-    case 'publish':
-      if (room.phase !== 'prompting' || !room.draft.length) break;
-      room.options = room.draft;
-      room.draft = [];
-      room.phase = 'voting';
-      return;
-    case 'cancel':
-      if (room.phase === 'completed') break;
-      room.phase = 'cancelled';
-      return;
+export function startRoom(room: Room, guestId: string) {
+  requireHost(room, guestId);
+  if (room.phase !== 'lobby') throw new HttpError(409, 'Cannot start in the current room state');
+  room.phase = 'prompting';
+}
+
+export function promptRoom(room: Room, guestId: string, prompt: unknown) {
+  requireHost(room, guestId);
+  if (room.phase !== 'prompting') throw new HttpError(409, 'Cannot prompt in the current room state');
+
+  const text = requireText(prompt, 'text', 1000);
+  room.conversation.push({ text, reply: 'Here are three sample ideas.' });
+  const ideas = sampleRounds[(room.round - 1) % sampleRounds.length];
+  room.draft = ideas.map(([title, details]) => ({ id: randomUUID(), title, details }));
+}
+
+export function publishDraft(room: Room, guestId: string) {
+  requireHost(room, guestId);
+  if (room.phase !== 'prompting' || room.draft.length === 0) {
+    throw new HttpError(409, 'Cannot publish in the current room state');
   }
-  throw new HttpError(409, `Cannot ${action} in the current room state`);
+  room.options = room.draft;
+  room.draft = [];
+  room.phase = 'voting';
+}
+
+export function cancelRoom(room: Room, guestId: string) {
+  requireHost(room, guestId);
+  if (room.phase === 'completed') throw new HttpError(409, 'Cannot cancel in the current room state');
+  room.phase = 'cancelled';
 }
