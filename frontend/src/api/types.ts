@@ -66,6 +66,11 @@ export interface Room {
   winners: string[]; // option ids, once phase is "completed"
   ownVotes: { option: string; accepted: boolean }[];
   progress: { cast: number; required: number };
+
+  // NOT in the backend yet: yes votes per option id, once phase is "completed" (for "4 / 6 votes").
+  // Optional: Results works without it, just without the numbers.
+  acceptCounts?: Record<string, number>;
+  
   // Host only:
   conversation?: PromptTurn[];
   draft?: RoomOption[];
