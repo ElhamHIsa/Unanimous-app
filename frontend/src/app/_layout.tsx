@@ -1,24 +1,49 @@
-// Root layout: signed-out users see (auth), which opens on the welcome/landing screen.
+// Root layout: loads the app font, provides the session, and guards routes.
+// Signed-out users only see (auth), which opens on the welcome/landing screen.
+import { Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SessionProvider, useSession } from '@/auth/SessionProvider';
 import { colors } from '@/constants/theme';
 
-// TODO: replace with real auth state once login is built (src/auth/SessionProvider.tsx).
-const isSignedIn = false;
-
 export default function RootLayout() {
+  const [fontsLoaded, fontError] = useFonts({
+    Inter_400Regular,
+    Inter_500Medium,
+    Inter_600SemiBold,
+    Inter_700Bold,
+  });
+
+  // Wait for the font (or a font error, so the app never gets stuck on a blank screen).
+  if (!fontsLoaded && !fontError) return null;
+
   return (
-    <>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }}>
-        <Stack.Protected guard={isSignedIn}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="room" />
-        </Stack.Protected>
-        <Stack.Protected guard={!isSignedIn}>
-          <Stack.Screen name="(auth)" />
-        </Stack.Protected>
-      </Stack>
-      <StatusBar style="dark" />
-    </>
+    <SafeAreaProvider>
+      <SessionProvider>
+        <RootNavigator />
+        <StatusBar style="dark" />
+      </SessionProvider>
+    </SafeAreaProvider>
+  );
+}
+
+function RootNavigator() {
+  const { isSignedIn } = useSession();
+
+  return (
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }}>
+      {/* Signed in only; anyone else is sent to the landing page */}
+      <Stack.Protected guard={isSignedIn} redirectTo="/welcome">
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="room" />
+      </Stack.Protected>
+
+      {/* Signed out only; signing in moves you to the Rooms tab */}
+      <Stack.Protected guard={!isSignedIn}>
+        <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+    </Stack>
   );
 }

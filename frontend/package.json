@@ -6,6 +6,7 @@
     "@expo-google-fonts/abril-fatface": "^0.4.1",
     "@expo-google-fonts/bebas-neue": "^0.4.1",
     "@expo-google-fonts/bungee-outline": "^0.4.1",
+    "@expo-google-fonts/inter": "^0.4.2",
     "@expo-google-fonts/josefin-sans": "^0.4.2",
     "@expo-google-fonts/lobster": "^0.4.1",
     "@expo-google-fonts/monoton": "^0.4.1",
@@ -34,6 +35,8 @@
   },
   "devDependencies": {
     "@types/react": "~19.3.0",
+    "eslint": "^9.0.0",
+    "eslint-config-expo": "~58.0.4",
     "typescript": "~6.0.3"
   },
   "scripts": {

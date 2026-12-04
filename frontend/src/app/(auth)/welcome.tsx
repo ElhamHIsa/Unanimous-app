@@ -14,7 +14,7 @@ import { PressStart2P_400Regular } from '@expo-google-fonts/press-start-2p';
 import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
 import { useFonts } from 'expo-font';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
 import { Button } from '@/components/Button';
 import { colors, fonts } from '@/constants/theme';
@@ -52,9 +52,10 @@ export default function WelcomeScreen() {
     SpecialElite_400Regular,
   });
 
-  const aiReveal = useRef(new Animated.Value(0)).current; // 0 = hidden, 1 = fully written
-  const signUpIn = useRef(new Animated.Value(0)).current;
-  const logInIn = useRef(new Animated.Value(0)).current;
+  // useState (not useRef) so the values are created once and are safe to read while rendering.
+  const [aiReveal] = useState(() => new Animated.Value(0)); // 0 = hidden, 1 = fully written
+  const [signUpIn] = useState(() => new Animated.Value(0));
+  const [logInIn] = useState(() => new Animated.Value(0));
   const [dealFont, setDealFont] = useState<string | null>(null); // null = not shown yet
   const [buttonsReady, setButtonsReady] = useState(false);
 
