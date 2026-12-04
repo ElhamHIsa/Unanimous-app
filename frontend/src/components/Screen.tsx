@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, layout, spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -35,16 +35,19 @@ export default function Screen({ children, tone = 'yellow', center = false, wide
 
   return (
     <SafeAreaView edges={['top', 'bottom']} style={[styles.root, { backgroundColor: backgrounds[tone] }]}>
-      {scroll ? (
-        <ScrollView
-          contentContainerStyle={[styles.container, center && styles.center]}
-          keyboardShouldPersistTaps="handled"
-        >
-          {body}
-        </ScrollView>
-      ) : (
-        <View style={[styles.container, center && styles.center]}>{body}</View>
-      )}
+      {/* Moves content up when the on-screen keyboard opens (phones only) */}
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
+        {scroll ? (
+          <ScrollView
+            contentContainerStyle={[styles.container, center && styles.center]}
+            keyboardShouldPersistTaps="handled"
+          >
+            {body}
+          </ScrollView>
+        ) : (
+          <View style={[styles.container, center && styles.center]}>{body}</View>
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }

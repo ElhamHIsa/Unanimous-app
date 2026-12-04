@@ -12,6 +12,14 @@ export const colors = {
   white: '#FFFFFF',
   borderSoft: '#E6E1ED',
   navyMuted: '#5C7A8A', // inactive tab icons, secondary text
+
+  // Create Account screen (navy background), from Figma
+  mutedOnNavy: '#B2C9D4',
+  inputOnNavy: '#0B3B52',
+  borderOnNavy: '#396377',
+  // Error text: darker than `red` so it stays readable on yellow; lighter version for navy
+  errorText: '#9B1C1C',
+  errorOnNavy: '#FFB4A9',
 } as const;
 
 export const fonts = {

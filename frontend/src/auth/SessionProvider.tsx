@@ -1,26 +1,61 @@
-// TEMPORARY (step 1): an in-memory "signed in" flag so the flow can be clicked through.
-// Step 2 replaces this with real sessions (token, storage, mock API). useSession() stays compatible.
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+// Session context: who is signed in, their token, and log in / sign up / guest / sign out.
+// The session is saved on the device, so reopening the app keeps you signed in.
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { authApi } from '@/api/auth';
+import type { AuthResponse, LogInInput, SignUpInput, User } from '@/api/types';
+import { clearSession, loadSession, saveSession } from '@/auth/storage';
 
 interface SessionContextValue {
+  isLoading: boolean; // true while reading the saved session at startup
   isSignedIn: boolean;
-  signIn: () => void;
-  signOut: () => void;
+  user: User | null;
+  token: string | null;
+  logIn: (input: LogInInput) => Promise<void>;
+  signUp: (input: SignUpInput) => Promise<void>;
+  continueAsGuest: () => Promise<void>;
+  signOut: () => Promise<void>;
 }
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [isSignedIn, setIsSignedIn] = useState(false);
+  const [session, setSession] = useState<AuthResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const value = useMemo(
-    () => ({
-      isSignedIn,
-      signIn: () => setIsSignedIn(true),
-      signOut: () => setIsSignedIn(false),
-    }),
-    [isSignedIn],
-  );
+  // On startup, restore the saved session (if any).
+  useEffect(() => {
+    let active = true;
+    loadSession().then((saved) => {
+      if (!active) return;
+      setSession(saved);
+      setIsLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const value = useMemo<SessionContextValue>(() => {
+    // Save first, then update state: the guards in app/_layout.tsx react to the new state.
+    const start = async (next: AuthResponse) => {
+      await saveSession(next);
+      setSession(next);
+    };
+
+    return {
+      isLoading,
+      isSignedIn: session !== null,
+      user: session?.user ?? null,
+      token: session?.token ?? null,
+      logIn: async (input) => start(await authApi.logIn(input)),
+      signUp: async (input) => start(await authApi.signUp(input)),
+      continueAsGuest: async () => start(await authApi.continueAsGuest()),
+      signOut: async () => {
+        await clearSession();
+        setSession(null);
+      },
+    };
+  }, [isLoading, session]);
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
