@@ -71,6 +71,8 @@ test('guests play, reconnect, retry and cancel using the public API', {timeout: 
     await api('POST', path + '/start', host);
     assert.deepEqual(JSON.parse((await changed)[0]), {type: 'room.updated'});
     ws.close();
+    const rejoined = await api('POST', '/rooms/join', player, {code: room.code, displayName: 'Renamed'});
+    assert.deepEqual(rejoined.roster.map(seat => seat.displayName), ['Host', 'Player']);
     await api('POST', '/rooms/join', outsider, {code: room.code, displayName: 'Late'}, 409);
     await api('POST', path + '/prompt', host, {text: 'Ideas?'});
     assert.equal((await api('GET', path, player)).draft, undefined);
