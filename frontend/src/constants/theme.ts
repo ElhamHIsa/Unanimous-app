@@ -20,6 +20,15 @@ export const colors = {
   // Error text: darker than `red` so it stays readable on yellow; lighter version for navy
   errorText: '#9B1C1C',
   errorOnNavy: '#FFB4A9',
+
+  // Rooms screens (cream background), from Figma
+  brown: '#894A07', // body text on cream
+  brownDeep: '#80490E', // "Create room" card, selected option
+  brownMuted: '#8C6A45', // placeholders on white inputs
+  ivory: '#FAF7E8', // text on brownDeep
+  tile: '#E8DFC0', // initials tiles in room lists
+  creamBorder: '#CEC7A3', // dividers and card borders on cream
+  inputBorder: '#DDE0E1', // input border on cream screens
 } as const;
 
 export const fonts = {

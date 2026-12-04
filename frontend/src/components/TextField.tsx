@@ -1,5 +1,5 @@
 // Labeled text input from the Figma forms: optional Show/Hide for passwords, hint or error underneath.
-// tone="light" for yellow screens (Log in), tone="dark" for navy screens (Create Account).
+// tone: "light" (yellow screens), "dark" (navy screens), "cream" (rooms screens).
 import { useState, type ComponentRef, type Ref } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { colors, fonts, fontSize, layout, radius, spacing } from '@/constants/theme';
@@ -12,7 +12,7 @@ interface TextFieldProps extends Omit<TextInputProps, 'style' | 'secureTextEntry
   error?: string;
   hint?: string;
   secure?: boolean; // password field with a Show/Hide toggle
-  tone?: 'light' | 'dark';
+  tone?: 'light' | 'dark' | 'cream';
   ref?: Ref<TextFieldRef>;
 }
 
@@ -23,6 +23,7 @@ const tones = {
     placeholder: colors.navyMuted,
     bg: colors.white,
     border: colors.navy,
+    focus: colors.navy,
     hint: colors.navy,
     error: colors.errorText,
   },
@@ -32,8 +33,19 @@ const tones = {
     placeholder: colors.mutedOnNavy,
     bg: colors.inputOnNavy,
     border: colors.borderOnNavy,
+    focus: colors.mutedOnNavy,
     hint: colors.mutedOnNavy,
     error: colors.errorOnNavy,
+  },
+  cream: {
+    label: colors.brown,
+    text: colors.brown,
+    placeholder: colors.brownMuted,
+    bg: colors.white,
+    border: colors.inputBorder,
+    focus: colors.orange,
+    hint: colors.brown,
+    error: colors.errorText,
   },
 } as const;
 
@@ -59,7 +71,7 @@ export function TextField({
       <View
         style={[
           styles.box,
-          { backgroundColor: t.bg, borderColor: error ? t.error : t.border },
+          { backgroundColor: t.bg, borderColor: error ? t.error : focused ? t.focus : t.border },
           (focused || !!error) && styles.boxEmphasis,
         ]}
       >
