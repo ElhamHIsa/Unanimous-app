@@ -1,6 +1,18 @@
 # Mock room API
 
-Use Node 24 and PostgreSQL. From `backend/api` run `npm i`, set `DATABASE_URL` to your PostgreSQL connection URL, then run `npm start`. The service creates its two demo tables on startup and listens on `PORT` (default `3000`). Use a dedicated demo database. Guest identities and hashed tokens live in `guests`; each `rooms` row holds one game's state, locked during updates.
+To run the API on your laptop against Render Postgres, use Node 24 and run the following from the repository root. Replace the example connection string with your dedicated demo database's **External Database URL** from Render. Keep it private.
+
+```sh
+cd backend/api
+npm i
+export DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DB_NAME'
+export PGSSLMODE=verify-full
+npm start
+```
+
+`DATABASE_URL` selects the database; `PGSSLMODE=verify-full` tells the driver to encrypt the connection and verify the database server's identity. Run both exports in the same terminal as `npm start`. To use an existing local database instead, use `localhost` as the host and omit the TLS export if your local server does not use TLS (`unset PGSSLMODE` if already set).
+
+The API creates its two demo tables on startup and listens on `PORT` (default `3000`). Guest identities and hashed tokens live in `guests`; each `rooms` row holds one game's state, locked during updates.
 
 On Render use root **`backend/api`**, build **`npm i`**, start **`npm start`**, and health check **`/healthz`**. Set `DATABASE_URL` to your Render Postgres internal URL. Run a single instance: WebSocket broadcasts are local to the service. No AI or places keys are needed.
 
