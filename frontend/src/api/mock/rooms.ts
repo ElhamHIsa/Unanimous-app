@@ -1,13 +1,15 @@
 // Mock room endpoints: the same rules and errors as backend/src/room.ts, running inside the app.
-// Two pretend players ("bots") join your rooms and vote, so you can test the whole flow alone.
+// Pretend players ("bots") join your rooms and vote, so you can test the whole flow alone.
+// Room code DEMO joins a practice room whose host is a bot, to test the guest side.
 import { ApiError } from '../client';
 import type { Room, RoomsApi, RoomSummary } from '../types';
 import { userForToken } from './auth';
-import { db, delay, newId, save, type MockRoom } from './db';
+import { db, delay, newId, save, type MockRoom, type MockUser } from './db';
 
 const BOT_NAMES = ['Jamie', 'Morgan'];
+const DEMO_CODE = 'DEMO';
 
-// What the mock "planning assistant" suggests. Each prompt gets the next set.
+// What the mock "planning assistant" suggests, in rotation.
 const IDEA_SETS: [title: string, details: string][][] = [
   [
     ['The Classic Burger', 'Smash burgers, crispy fries and milkshakes. About $15 a person, 10 minutes away. Open until 11 pm.'],
@@ -58,6 +60,27 @@ function newCode() {
   return code;
 }
 
+function newRoom(decisionMode: MockRoom['decisionMode'], members: MockRoom['members']): MockRoom {
+  const now = Date.now();
+  return {
+    id: newId(),
+    code: newCode(),
+    decisionMode,
+    phase: 'lobby',
+    round: 1,
+    members,
+    conversation: [],
+    draft: [],
+    options: [],
+    votes: [],
+    feedback: [],
+    winners: [],
+    retrySummary: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 // Majority: every option tied for the most accepts. Unanimous: every option everyone accepted.
 function tally(room: MockRoom) {
   const counts = room.options.map((o) => room.votes.filter((v) => v.optionId === o.id && v.accepted).length);
@@ -100,7 +123,23 @@ function touch(room: MockRoom) {
   scheduleBots(room);
 }
 
-// ---- votes and rounds -----------------------------------------------------
+// ---- the room's rules -----------------------------------------------------
+
+// The planning assistant answers a prompt with a fresh draft (each prompt replaces the draft).
+function suggest(room: MockRoom, asked: string) {
+  const ideas = IDEA_SETS[(room.round - 1 + room.conversation.length) % IDEA_SETS.length];
+  room.conversation.push({
+    text: asked,
+    reply: `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`,
+  });
+  room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details }));
+}
+
+function publishDraft(room: MockRoom) {
+  room.options = room.draft;
+  room.draft = [];
+  room.phase = 'voting';
+}
 
 function recordVote(room: MockRoom, userId: string, optionId: string, accepted: boolean, reason?: string) {
   room.votes.push({ userId, optionId, accepted });
@@ -142,20 +181,56 @@ function later(key: string, ms: number, action: () => void) {
   }, ms);
 }
 
+// Runs `change` on the room's latest state, if `stillValid` says the moment hasn't passed.
+function botAct(roomId: string, stillValid: (room: MockRoom) => boolean, change: (room: MockRoom) => void) {
+  const room = db.rooms.find((r) => r.id === roomId);
+  if (!room || !stillValid(room)) return;
+  change(room);
+  touch(room);
+}
+
 function scheduleBots(room: MockRoom) {
   const bots = room.members.filter((m) => m.isBot);
+  const host = room.members.find((m) => m.role === 'host');
 
-  if (room.phase === 'lobby') {
+  // Pretend guests join a real person's room.
+  if (room.phase === 'lobby' && !host?.isBot) {
     for (let i = bots.length; i < BOT_NAMES.length; i++) {
-      later(`${room.id}:join:${i}`, 2500 * (i + 1 - bots.length), () => {
-        const current = db.rooms.find((r) => r.id === room.id);
-        if (!current || current.phase !== 'lobby' || current.members.filter((m) => m.isBot).length > i) return;
-        current.members.push({ userId: `bot-${newId()}`, displayName: BOT_NAMES[i], role: 'guest', isBot: true });
-        touch(current);
-      });
+      later(`${room.id}:join:${i}`, 2500 * (i + 1 - bots.length), () =>
+        botAct(
+          room.id,
+          (r) => r.phase === 'lobby' && r.members.filter((m) => m.isBot).length <= i,
+          (r) => r.members.push({ userId: `bot-${newId()}`, displayName: BOT_NAMES[i], role: 'guest', isBot: true }),
+        ),
+      );
     }
   }
 
+  // A pretend host (DEMO room) starts, prompts and publishes on its own.
+  if (host?.isBot) {
+    const hasHumans = room.members.some((m) => !m.isBot);
+    if (room.phase === 'lobby' && hasHumans) {
+      later(`${room.id}:host:start`, 5000, () =>
+        botAct(room.id, (r) => r.phase === 'lobby', (r) => (r.phase = 'prompting')),
+      );
+    }
+    if (room.phase === 'prompting' && room.draft.length === 0) {
+      later(`${room.id}:host:prompt`, 4000, () =>
+        botAct(
+          room.id,
+          (r) => r.phase === 'prompting' && r.draft.length === 0,
+          (r) => suggest(r, 'Something fun for this weekend, not too expensive'),
+        ),
+      );
+    }
+    if (room.phase === 'prompting' && room.draft.length > 0) {
+      later(`${room.id}:host:publish`, 4000, () =>
+        botAct(room.id, (r) => r.phase === 'prompting' && r.draft.length > 0, publishDraft),
+      );
+    }
+  }
+
+  // Bots vote on every option, accepting about two thirds of the time.
   if (room.phase === 'voting') {
     for (const bot of bots) {
       room.options.forEach((option, index) => {
@@ -171,6 +246,18 @@ function scheduleBots(room: MockRoom) {
   }
 }
 
+// A practice room hosted by a bot, for testing the guest screens alone.
+function joinDemoRoom(user: MockUser, name: string) {
+  const room = newRoom('majority', [
+    { userId: `bot-${newId()}`, displayName: BOT_NAMES[0], role: 'host', isBot: true },
+    { userId: `bot-${newId()}`, displayName: BOT_NAMES[1], role: 'guest', isBot: true },
+    { userId: user.id, displayName: name, role: 'guest', isBot: false },
+  ]);
+  db.rooms.push(room);
+  touch(room);
+  return snapshot(room, user.id);
+}
+
 // ---- host actions ---------------------------------------------------------
 
 async function hostAction(token: string, roomId: string, action: 'start' | 'prompt' | 'publish' | 'cancel', text?: string) {
@@ -184,18 +271,9 @@ async function hostAction(token: string, roomId: string, action: 'start' | 'prom
   } else if (action === 'start' && room.phase === 'lobby') {
     room.phase = 'prompting';
   } else if (action === 'prompt' && room.phase === 'prompting') {
-    const asked = requireText(text, 'text', 1000);
-    const ideas = IDEA_SETS[room.conversation.length % IDEA_SETS.length];
-    room.conversation.push({
-      text: asked,
-      reply: `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`,
-    });
-    // Each prompt replaces the draft
-    room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details }));
+    suggest(room, requireText(text, 'text', 1000));
   } else if (action === 'publish' && room.phase === 'prompting' && room.draft.length) {
-    room.options = room.draft;
-    room.draft = [];
-    room.phase = 'voting';
+    publishDraft(room);
   } else {
     throw new ApiError(409, `Cannot ${action} in the current room state`);
   }
@@ -212,24 +290,7 @@ export const mockRooms: RoomsApi = {
     const user = userForToken(token);
     const name = requireText(displayName, 'displayName', 50);
     if (decisionMode !== 'majority' && decisionMode !== 'unanimous') throw new ApiError(400, 'Invalid decisionMode');
-    const now = Date.now();
-    const room: MockRoom = {
-      id: newId(),
-      code: newCode(),
-      decisionMode,
-      phase: 'lobby',
-      round: 1,
-      members: [{ userId: user.id, displayName: name, role: 'host', isBot: false }],
-      conversation: [],
-      draft: [],
-      options: [],
-      votes: [],
-      feedback: [],
-      winners: [],
-      retrySummary: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const room = newRoom(decisionMode, [{ userId: user.id, displayName: name, role: 'host', isBot: false }]);
     db.rooms.push(room);
     touch(room);
     return snapshot(room, user.id);
@@ -240,6 +301,8 @@ export const mockRooms: RoomsApi = {
     const user = userForToken(token);
     const joinCode = requireText(code, 'code', 20).toUpperCase();
     const name = requireText(displayName, 'displayName', 50);
+    if (joinCode === DEMO_CODE) return joinDemoRoom(user, name);
+
     const room = db.rooms.find((r) => r.code === joinCode);
     if (!room) throw new ApiError(404, 'Room not found');
     // Already a member: you get your seat back. New people can only join the lobby.

@@ -25,6 +25,7 @@ export default function Screen({ children, tone = 'yellow', center = false, wide
 
   const contentStyle = [
     styles.content,
+    !scroll && styles.fill,
     {
       maxWidth: wide && isDesktop ? layout.wideContentWidth : layout.maxContentWidth,
       paddingHorizontal: isSmallPhone ? spacing.lg : spacing.xxl,
@@ -57,4 +58,5 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, alignItems: 'center' },
   center: { justifyContent: 'center' },
   content: { width: '100%', paddingBottom: spacing.xxl },
+  fill: { flex: 1 },
 });
