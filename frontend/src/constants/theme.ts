@@ -35,6 +35,13 @@ export const colors = {
   backdrop: 'rgba(38, 23, 3, 0.44)', // behind pop-ups
   badge: '#F0F2F1', // "Host" / "You" badges
   composerBorder: '#D9DDD3', // chat message box
+
+  // Swiping, from Figma
+  accept: '#0DC215', // accept green on navy
+  acceptDark: '#1B6E1F', // accept green on light backgrounds (readable)
+  acceptTint: '#EAF4E4', // accept button / "Accepted" panel background
+  reject: '#F13311', // reject arrow on its light circle
+  rejectTint: '#FBE9E4', // reject button background
 } as const;
 
 export const fonts = {
