@@ -13,12 +13,13 @@ import {
 } from 'react-native';
 import { colors, fonts, fontSize, layout, radius, spacing } from '@/constants/theme';
 
-type ButtonColor = 'navy' | 'orange' | 'white';
+type ButtonColor = 'navy' | 'orange' | 'white' | 'sky';
 
 const palette: Record<ButtonColor, { bg: string; fg: string; border: string }> = {
   navy: { bg: colors.navy, fg: colors.white, border: colors.navy },
   orange: { bg: colors.orange, fg: colors.white, border: colors.orange },
   white: { bg: colors.white, fg: colors.navy, border: colors.navy },
+  sky: { bg: colors.sky, fg: colors.navy, border: colors.sky },
 };
 
 interface ButtonProps extends Omit<PressableProps, 'children' | 'style'> {

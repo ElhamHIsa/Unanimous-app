@@ -30,7 +30,10 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { isSignedIn } = useSession();
+  const { isLoading, isSignedIn } = useSession();
+
+  // Don't pick a screen until we know whether a saved session exists (avoids a flash of Welcome).
+  if (isLoading) return null;
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }}>
