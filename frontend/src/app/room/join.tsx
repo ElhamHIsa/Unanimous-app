@@ -1,6 +1,6 @@
 // Join a room (Figma "Join room"): room code + the name you'll appear as.
 // Opens pre-filled from an invite link: /room/join?code=ABCD1234
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '@/api/client';
@@ -12,6 +12,7 @@ import { FormError } from '@/components/FormError';
 import Screen from '@/components/Screen';
 import { TextField, type TextFieldRef } from '@/components/TextField';
 import { colors, fonts, spacing } from '@/constants/theme';
+import { useRoomEntry } from '@/room/useRoomEntry';
 
 // "abcd-1234", " ABCD1234 ", or a whole invite link -> "ABCD1234"
 function normalizeCode(input: string) {
@@ -25,19 +26,17 @@ function normalizeCode(input: string) {
 type Errors = { code?: string; name?: string };
 
 export default function JoinRoomScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ code?: string }>();
-  const { user, token, handleApiError } = useSession();
+  const { user, handleApiError } = useSession();
+  const { enter, busy } = useRoomEntry();
   const nameRef = useRef<TextFieldRef>(null);
 
   const [code, setCode] = useState(() => normalizeCode(params.code ?? ''));
   const [name, setName] = useState(user && !user.isGuest ? user.displayName : '');
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const handleJoin = async () => {
-    if (!token) return;
     const displayName = name.trim();
     const next: Errors = {};
     if (code.length < 4) next.code = 'Enter the room code from your invite.';
@@ -46,11 +45,7 @@ export default function JoinRoomScreen() {
     setFormError(null);
     if (next.code || next.name) return;
 
-    setBusy(true);
-    try {
-      const room = await roomsApi.join(token, { code, displayName });
-      router.replace({ pathname: '/room/[id]', params: { id: room.id } });
-    } catch (error) {
+    await enter(() => roomsApi.join({ code, displayName }), (error) => {
       if (error instanceof ApiError && error.status === 404) {
         setErrors({ code: 'No room has that code. Check it and try again.' });
       } else if (error instanceof ApiError && error.status === 409) {
@@ -58,8 +53,7 @@ export default function JoinRoomScreen() {
       } else {
         setFormError(handleApiError(error));
       }
-      setBusy(false);
-    }
+    });
   };
 
   return (

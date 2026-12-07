@@ -12,7 +12,7 @@ flowchart LR
     places["Places API"]
 
     app -->|HTTPS: join, prompt, publish, vote| api
-    app -->|Username and password, Google, or guest| auth
+    app -->|Email and password, or anonymous session| auth
     api -->|WebSocket: lobby, options ready, progress, results| app
     api -->|Validate session| auth
     auth <-->|Users and sessions| db
@@ -23,7 +23,7 @@ flowchart LR
     places -->|Matching venues and details| api
 ```
 
-For the prototype, Better Auth handles username/password sign-in (Username plugin), Google sign-in, and guests (Anonymous plugin). The room API uses the authenticated user ID to check membership and role. Only the host can start the room or publish options.
+For the backend prototype, Better Auth handles email/password accounts and anonymous sessions. The room API resolves the session to a stable game player ID to check membership and role. Only the host can start the room or publish options. Client integration in this diagram is proposed, not deployed.
 
 When the host taps **Done**, the backend saves the options and room phase before notifying the room over WebSockets. Connected phones open the preview automatically. After a disconnect, the app opens a new WebSocket using its existing session. If the session is valid and the user is already a participant, the app fetches the current room state and their saved votes. This restores their seat without reopening the room.
 

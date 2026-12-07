@@ -2,7 +2,8 @@
 
 ```mermaid
 erDiagram
-    USER ||--o{ PARTICIPANT : identifies
+    USER ||--o| PLAYER : identifies
+    PLAYER ||--o{ PARTICIPANT : occupies
     ROOM ||--|{ PARTICIPANT : includes
     ROOM ||--o{ ROOM_OPTION : offers
     PARTICIPANT ||--o{ VOTE : casts
@@ -12,6 +13,10 @@ erDiagram
         string id PK
         boolean isAnonymous
         timestamp createdAt "Managed by Better Auth"
+    }
+    PLAYER {
+        string id PK
+        string user_id FK, UK
     }
     ROOM {
         string id PK
@@ -23,7 +28,7 @@ erDiagram
     PARTICIPANT {
         string id PK
         string room_id FK
-        string user_id FK
+        string player_id FK
         string display_name
         string role
         timestamptz created_at
@@ -51,7 +56,7 @@ erDiagram
     }
 ```
 
-`USER` is the Better Auth identity, including for guests. A guest joins with a code and nickname without signing up: the app gets an anonymous session, then the backend creates one participant per `(room_id, user_id)`. The nickname is for display, not proof of identity.
+`USER` is the Better Auth identity, including for guests. A validated session maps to a stable `PLAYER`; creating a new account from an anonymous session preserves that player ID. A room has at most one seat per player. The nickname is for display, not proof of identity. The diagram is a logical model: the backend stores the roster, options and votes in room-state JSONB, not separate participant, option and vote tables.
 
 Each room has one host. **Start room** locks the participant list, including during retries. Existing participants can reconnect, but nobody new can join. Each participant can vote once per current option: `accepted` is `true` for a right swipe and `false` for a left swipe. No vote row means the participant has not voted on that option. Swiping up reads the details without casting a vote.
 

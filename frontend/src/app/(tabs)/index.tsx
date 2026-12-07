@@ -1,6 +1,6 @@
 // Rooms home (Figma "Home"): greeting, Create / Join, and your recent rooms.
 import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Tappable } from '@/components/Tappable';
 import { roomsApi } from '@/api/rooms';
@@ -34,31 +34,39 @@ function lastActive(iso: string) {
 }
 
 export default function RoomsHomeScreen() {
-  const { user, token, handleApiError } = useSession();
+  const { sessionId, playerId } = useSession();
+  if (!sessionId || !playerId) return null;
+  return <RoomsHome key={JSON.stringify([sessionId, playerId])} />;
+}
+
+function RoomsHome() {
+  const { user, handleApiError } = useSession();
   const { isDesktop, isSmallPhone } = useResponsive();
   const [rooms, setRooms] = useState<RoomSummary[] | null>(null); // null = still loading
   const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
 
   const load = useCallback(() => {
-    if (!token) return () => {};
-    let active = true;
-    roomsApi.listMine(token).then(
+    if (!roomsApi.listMine) return;
+    const request = ++generation.current;
+    setError(null);
+    roomsApi.listMine().then(
       (list) => {
-        if (!active) return;
+        if (request !== generation.current) return;
         setRooms(list);
         setError(null);
       },
       (e) => {
-        if (active) setError(handleApiError(e));
+        if (request === generation.current) setError(handleApiError(e));
       },
     );
-    return () => {
-      active = false;
-    };
-  }, [token, handleApiError]);
+  }, [handleApiError]);
 
   // Reload every time this tab comes into view (e.g. coming back from a room).
-  useFocusEffect(load);
+  useFocusEffect(useCallback(() => {
+    load();
+    return () => { generation.current++; };
+  }, [load]));
 
   const firstName = !user || user.isGuest ? 'there' : user.displayName.split(' ')[0];
 
@@ -103,20 +111,19 @@ export default function RoomsHomeScreen() {
   const recent = (
     <View style={isDesktop ? undefined : styles.recentSection}>
       <Text style={styles.sectionTitleLarge}>Recent rooms</Text>
-      <Text style={styles.bodySmall}>Pick up where you left off.</Text>
+      {roomsApi.listMine && <Text style={styles.bodySmall}>Pick up where you left off.</Text>}
 
       <View style={styles.list}>
-        {error ? (
+        {!roomsApi.listMine ? (
+          <Text style={styles.emptyText}>TODO: Recent rooms will appear here when the server supports room history.</Text>
+        ) : error ? (
           <>
             <FormError message={error} />
             <Button
               title="Try again"
               size="regular"
               color="white"
-              onPress={() => {
-                setError(null);
-                load();
-              }}
+              onPress={load}
             />
           </>
         ) : rooms === null ? (

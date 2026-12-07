@@ -6,6 +6,7 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SessionProvider, useSession } from '@/auth/SessionProvider';
+import { CenteredMessage } from '@/components/CenteredMessage';
 import { colors } from '@/constants/theme';
 
 export default function RootLayout() {
@@ -30,10 +31,13 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { isLoading, isSignedIn } = useSession();
+  const { isLoading, isSignedIn, status, sessionError, revalidate } = useSession();
 
   // Don't pick a screen until we know whether a saved session exists (avoids a flash of Welcome).
-  if (isLoading) return null;
+  if (isLoading) return <CenteredMessage message="Checking your session…" loading />;
+  if (status === 'error') {
+    return <CenteredMessage title="Couldn't check your session" message={sessionError!} actionLabel="Retry" onAction={revalidate} />;
+  }
 
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.cream } }}>
@@ -41,6 +45,7 @@ function RootNavigator() {
       <Stack.Protected guard={isSignedIn} redirectTo="/welcome">
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="room" />
+        <Stack.Screen name="account" />
       </Stack.Protected>
 
       {/* Signed out only; signing in moves you to the Rooms tab */}

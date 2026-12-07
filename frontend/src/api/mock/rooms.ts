@@ -3,8 +3,8 @@
 // Room code DEMO joins a practice room whose host is a bot, to test the guest side.
 import { ApiError } from '../client';
 import type { Room, RoomsApi, RoomSummary } from '../types';
-import { userForToken } from './auth';
-import { db, delay, newId, save, type MockRoom, type MockUser } from './db';
+import { requirePlayer } from './auth';
+import { currentSession, db, delay, newId, ready, save, type MockRoom } from './db';
 
 const BOT_NAMES = ['Jamie', 'Morgan'];
 const DEMO_CODE = 'DEMO';
@@ -184,7 +184,7 @@ function later(key: string, ms: number, action: () => void) {
   scheduled.add(key);
   setTimeout(() => {
     scheduled.delete(key);
-    action();
+    void ready().then(action, () => { /* Retry when the room is next opened. */ });
   }, ms);
 }
 
@@ -254,24 +254,33 @@ function scheduleBots(room: MockRoom) {
 }
 
 // A practice room hosted by a bot, for testing the guest screens alone.
-function joinDemoRoom(user: MockUser, name: string) {
+function joinDemoRoom(playerId: string, name: string) {
   const room = newRoom('majority', [
     { userId: `bot-${newId()}`, displayName: BOT_NAMES[0], role: 'host', isBot: true },
     { userId: `bot-${newId()}`, displayName: BOT_NAMES[1], role: 'guest', isBot: true },
-    { userId: user.id, displayName: name, role: 'guest', isBot: false },
+    { userId: playerId, displayName: name, role: 'guest', isBot: false },
   ]);
   db.rooms.push(room);
   touch(room);
-  return snapshot(room, user.id);
+  return snapshot(room, playerId);
 }
 
 // ---- host actions ---------------------------------------------------------
 
-async function hostAction(token: string, roomId: string, action: 'start' | 'prompt' | 'publish' | 'cancel', text?: string) {
-  await delay();
-  const user = userForToken(token);
+async function actingPlayer(ms = 400) {
+  await ready();
+  const sessionId = currentSession()?.sessionId;
+  const playerId = requirePlayer();
+  await delay(ms);
+  await ready();
+  if (currentSession()?.sessionId !== sessionId) throw new ApiError(409, 'Your demo session changed. Try again.');
+  return playerId;
+}
+
+async function hostAction(roomId: string, action: 'start' | 'prompt' | 'publish' | 'cancel', text?: string) {
+  const playerId = await actingPlayer();
   const room = findRoom(roomId);
-  if (seat(room, user.id).role !== 'host') throw new ApiError(403, 'Host only');
+  if (seat(room, playerId).role !== 'host') throw new ApiError(403, 'Host only');
 
   if (action === 'cancel' && room.phase !== 'completed') {
     room.phase = 'cancelled';
@@ -286,94 +295,97 @@ async function hostAction(token: string, roomId: string, action: 'start' | 'prom
   }
 
   touch(room);
-  return snapshot(room, user.id);
+  return snapshot(room, playerId);
 }
 
 // ---- the API --------------------------------------------------------------
 
-export const mockRooms: RoomsApi = {
-  async create(token, { displayName, decisionMode }) {
-    await delay();
-    const user = userForToken(token);
+export const mockRooms = {
+  async create({ displayName, decisionMode }) {
+    const playerId = await actingPlayer();
     const name = requireText(displayName, 'displayName', 50);
     if (decisionMode !== 'majority' && decisionMode !== 'unanimous') throw new ApiError(400, 'Invalid decisionMode');
-    const room = newRoom(decisionMode, [{ userId: user.id, displayName: name, role: 'host', isBot: false }]);
+    const room = newRoom(decisionMode, [{ userId: playerId, displayName: name, role: 'host', isBot: false }]);
     db.rooms.push(room);
     touch(room);
-    return snapshot(room, user.id);
+    return snapshot(room, playerId);
   },
 
-  async join(token, { code, displayName }) {
-    await delay();
-    const user = userForToken(token);
+  async join({ code, displayName }) {
+    const playerId = await actingPlayer();
     const joinCode = requireText(code, 'code', 20).toUpperCase();
     const name = requireText(displayName, 'displayName', 50);
-    if (joinCode === DEMO_CODE) return joinDemoRoom(user, name);
+    if (joinCode === DEMO_CODE) return joinDemoRoom(playerId, name);
 
     const room = db.rooms.find((r) => r.code === joinCode);
     if (!room) throw new ApiError(404, 'Room not found');
     // Already a member: you get your seat back. New people can only join the lobby.
-    if (!room.members.some((m) => m.userId === user.id)) {
+    if (!room.members.some((m) => m.userId === playerId)) {
       if (room.phase !== 'lobby') throw new ApiError(409, 'Roster locked');
-      room.members.push({ userId: user.id, displayName: name, role: 'guest', isBot: false });
+      room.members.push({ userId: playerId, displayName: name, role: 'guest', isBot: false });
       touch(room);
     }
-    return snapshot(room, user.id);
+    return snapshot(room, playerId);
   },
 
-  async get(token, roomId) {
-    await delay(150);
-    const user = userForToken(token);
+  async get(roomId) {
+    const playerId = await actingPlayer(150);
     const room = findRoom(roomId);
-    const view = snapshot(room, user.id);
+    const view = snapshot(room, playerId);
     scheduleBots(room); // wake the bots up again after a page refresh
     return view;
   },
 
-  async listMine(token): Promise<RoomSummary[]> {
-    await delay();
-    const user = userForToken(token);
+  async listMine(): Promise<RoomSummary[]> {
+    const playerId = await actingPlayer();
     return db.rooms
-      .filter((r) => r.members.some((m) => m.userId === user.id))
-      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .filter((r) => r.members.some((m) => m.userId === playerId))
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))
       .map((r) => ({
         id: r.id,
         code: r.code,
         decisionMode: r.decisionMode,
         phase: r.phase,
-        role: seat(r, user.id).role,
+        role: seat(r, playerId).role,
         memberCount: r.members.length,
         winnerTitles: r.options.filter((o) => r.winners.includes(o.id)).map((o) => o.title),
         updatedAt: new Date(r.updatedAt).toISOString(),
       }));
   },
 
-  start: (token, roomId) => hostAction(token, roomId, 'start'),
-  prompt: (token, roomId, text) => hostAction(token, roomId, 'prompt', text),
-  publish: (token, roomId) => hostAction(token, roomId, 'publish'),
-  cancel: (token, roomId) => hostAction(token, roomId, 'cancel'),
+  start: (roomId) => hostAction(roomId, 'start'),
+  prompt: (roomId, text) => hostAction(roomId, 'prompt', text),
+  publish: (roomId) => hostAction(roomId, 'publish'),
+  cancel: (roomId) => hostAction(roomId, 'cancel'),
 
-  async vote(token, roomId, optionId, { accepted, reason }) {
-    await delay(150);
-    const user = userForToken(token);
+  async vote(roomId, optionId, { accepted, reason }) {
+    const playerId = await actingPlayer(150);
     const room = findRoom(roomId);
-    seat(room, user.id);
+    seat(room, playerId);
     if (typeof accepted !== 'boolean') throw new ApiError(400, 'Expected boolean accepted');
     const note = reason === undefined ? undefined : requireText(reason, 'reason', 500);
-    const previous = room.votes.find((v) => v.userId === user.id && v.optionId === optionId);
-    if (previous?.accepted === accepted) return snapshot(room, user.id); // same vote again: no change
+    const previous = room.votes.find((v) => v.userId === playerId && v.optionId === optionId);
+    if (previous?.accepted === accepted) return snapshot(room, playerId); // same vote again: no change
     if (room.phase !== 'voting' || previous) throw new ApiError(409, 'Vote is locked');
     if (!room.options.some((o) => o.id === optionId)) throw new ApiError(404, 'Unknown current option');
-    recordVote(room, user.id, optionId, accepted, note);
-    return snapshot(room, user.id);
+    recordVote(room, playerId, optionId, accepted, note);
+    return snapshot(room, playerId);
   },
 
-  subscribe(_token, roomId, onChange) {
+  subscribe(roomId, onChange, onError) {
+    const sessionId = currentSession()?.sessionId;
     const set = listeners.get(roomId) ?? new Set<() => void>();
-    set.add(onChange);
+    const notify = () => {
+      if (currentSession()?.sessionId !== sessionId) return;
+      onChange();
+    };
+    try { seat(findRoom(roomId), requirePlayer()); }
+    catch (error) { onError(error); return () => {}; }
+    set.add(notify);
     listeners.set(roomId, set);
     return () => {
-      set.delete(onChange);
+      set.delete(notify);
+      if (!set.size && listeners.get(roomId) === set) listeners.delete(roomId);
     };
   },
-};
+} satisfies RoomsApi;

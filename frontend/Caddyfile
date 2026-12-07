@@ -1,0 +1,17 @@
+{
+	admin off
+	auto_https off
+}
+
+http://localhost:8080 {
+	bind 127.0.0.1
+	@api path /api/auth/* /me /rooms /rooms/* /healthz
+	handle @api {
+		reverse_proxy 127.0.0.1:3000
+	}
+	handle {
+		root * dist
+		try_files {path} /index.html
+		file_server
+	}
+}

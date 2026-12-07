@@ -4,18 +4,18 @@ import { requireMember, type Room } from "./room.ts";
 
 export function recordVote(
 	room: Room,
-	guestId: string,
+	playerId: string,
 	optionId: string,
 	accepted: unknown,
 	reason: unknown,
 ) {
-	requireMember(room, guestId);
+	requireMember(room, playerId);
 	if (typeof accepted !== "boolean")
 		throw new HttpError(400, "Expected boolean accepted");
 	const note =
 		reason === undefined ? undefined : requireText(reason, "reason", 500);
 	const previous = room.votes.find(
-		(vote) => vote.user === guestId && vote.option === optionId,
+		(vote) => vote.user === playerId && vote.option === optionId,
 	);
 	if (previous?.accepted === accepted) return;
 	if (room.phase !== "voting" || previous)
@@ -23,7 +23,7 @@ export function recordVote(
 
 	const option = room.options.find((option) => option.id === optionId);
 	if (!option) throw new HttpError(404, "Unknown current option");
-	room.votes.push({ user: guestId, option: optionId, accepted });
+	room.votes.push({ user: playerId, option: optionId, accepted });
 	if (note)
 		room.feedback.push({
 			round: room.round,

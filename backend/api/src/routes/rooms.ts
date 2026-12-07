@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
-import { authenticate } from "../auth.ts";
+import { authenticate, checkOrigin } from "../auth.ts";
 import { findRoom, insertRoom, updateRoom } from "../db/rooms.ts";
 import {
 	cancelRoom,
@@ -29,12 +29,13 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 	}
 
 	router.use(async (req, res, next) => {
-		res.locals.guestId = await authenticate(req.headers.authorization);
+		checkOrigin(req.headers.origin);
+		res.locals.playerId = (await authenticate(req.headers)).playerId;
 		next();
 	});
 
 	router.post("/", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const displayName = requireText(
 			req.body?.displayName,
 			"displayName",
@@ -43,13 +44,13 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 		let room: Room;
 		do {
 			const code = randomBytes(4).toString("hex").toUpperCase();
-			room = newRoom(guestId, displayName, code, req.body.decisionMode);
+			room = newRoom(playerId, displayName, code, req.body.decisionMode);
 		} while (!(await insertRoom(room)));
-		res.status(201).json(snapshot(room, guestId));
+		res.status(201).json(snapshot(room, playerId));
 	});
 
 	router.post("/join", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const displayName = requireText(
 			req.body?.displayName,
 			"displayName",
@@ -57,60 +58,60 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 		);
 		const code = requireText(req.body?.code, "code", 8).toUpperCase();
 		const room = await updateAndNotify("code", code, (room) =>
-			joinRoom(room, guestId, displayName),
+			joinRoom(room, playerId, displayName),
 		);
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	router.get("/:id", async (req, res) => {
 		const room = await findRoom(req.params.id);
-		res.json(snapshot(room, res.locals.guestId));
+		res.json(snapshot(room, res.locals.playerId));
 	});
 
 	router.post("/:id/start", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const room = await updateAndNotify("id", req.params.id, (room) =>
-			startRoom(room, guestId),
+			startRoom(room, playerId),
 		);
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	router.post("/:id/prompt", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const room = await updateAndNotify("id", req.params.id, (room) =>
-			promptRoom(room, guestId, req.body?.text),
+			promptRoom(room, playerId, req.body?.text),
 		);
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	router.post("/:id/publish", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const room = await updateAndNotify("id", req.params.id, (room) =>
-			publishDraft(room, guestId),
+			publishDraft(room, playerId),
 		);
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	router.post("/:id/cancel", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const room = await updateAndNotify("id", req.params.id, (room) =>
-			cancelRoom(room, guestId),
+			cancelRoom(room, playerId),
 		);
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	router.put("/:id/votes/:optionId", async (req, res) => {
-		const guestId = res.locals.guestId;
+		const playerId = res.locals.playerId;
 		const room = await updateAndNotify("id", req.params.id, (room) => {
 			recordVote(
 				room,
-				guestId,
+				playerId,
 				req.params.optionId,
 				req.body?.accepted,
 				req.body?.reason,
 			);
 		});
-		res.json(snapshot(room, guestId));
+		res.json(snapshot(room, playerId));
 	});
 
 	return router;

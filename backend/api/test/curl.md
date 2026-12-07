@@ -1,121 +1,62 @@
 # Play one majority game with curl
 
-Follow Sam (host) and Jo (guest) through the [API reference](../../../docs/api.md).
-Run the commands in order in the same Bash terminal with `curl` and `jq` installed.
-Each request pipes its response to `jq .` for indentation and a trailing newline.
-
-### 1. Check readiness
-
-Start the API using the [backend instructions](../README.md), or replace the local
-URL below with your Render service URL (no trailing slash or `/api`).
+Start the API using the [backend instructions](../README.md). Run these commands in Bash with `curl` and `jq` in an empty private directory outside the checkout. The two files hold session credentials: do not print, share or commit them. For isolated staging, substitute the staging HTTPS origin below.
 
 ```bash
+set -euo pipefail
+umask 077
 BASE_URL='http://localhost:3000'
-curl -sS "$BASE_URL/healthz" | jq .
+curl -fsS "$BASE_URL/healthz" | jq -e '.ready == true'
+
+# Usage: api <cookie jar> <path> [curl arguments]
+api() {
+  local jar=$1 path=$2
+  shift 2
+  curl -fsS -b "$jar" -c "$jar" -H "Origin: $BASE_URL" -H 'Content-Type: application/json' \
+    "$@" "$BASE_URL$path"
+}
+
+for jar in sam.cookies jo.cookies; do
+  : > "$jar"
+  api "$jar" /api/auth/sign-in/anonymous -d '{}' >/dev/null
+  api "$jar" /me | jq -e '.playerId'
+done
 ```
 
-Continue when `ready` is `true`.
-
-### 2. Create two identities
-
-Create Sam first. Copy the `token` value, **not** the `id`. At the hidden prompt,
-paste the token without quotes and press Enter. Keep both players' tokens private.
+Sam and Jo should have different player IDs. Create the room and join:
 
 ```bash
-curl -sS -X POST "$BASE_URL/guests" | jq .
-read -rs -p "Sam's token: " SAM_TOKEN; echo
+room=$(api sam.cookies /rooms -d '{"displayName":"Sam","decisionMode":"majority"}')
+id=$(jq -er '.id' <<< "$room")
+code=$(jq -er '.code' <<< "$room")
+api jo.cookies /rooms/join -d "$(jq -nc --arg c "$code" '{code:$c,displayName:"Jo"}')" | jq .roster
 ```
 
-Repeat for Jo using the **new** response:
+For the WebSocket smoke check, now connect a member's client to `/rooms/$id/events` using the session cookie from that member's jar. See the [upgrade contract](../../../docs/api.md#11-websocket-roomsidevents--know-when-to-refresh). Keep the connection open while Sam starts the room:
 
 ```bash
-curl -sS -X POST "$BASE_URL/guests" | jq .
-read -rs -p "Jo's token: " JO_TOKEN; echo
+api sam.cookies "/rooms/$id/start" -X POST | jq .phase
+api jo.cookies "/rooms/$id" | jq '{phase,roster}'
+api sam.cookies "/rooms/$id/prompt" -d '{"text":"Weekend ideas?"}' | jq .draft
+published=$(api sam.cookies "/rooms/$id/publish" -X POST)
+jq .options <<< "$published"
 ```
 
-### 3. Create the room as Sam
+Expect a `room.updated` notification, not a room snapshot. Both players now accept Picnic and reject the other options:
 
 ```bash
-curl -sS "$BASE_URL/rooms" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"displayName":"Sam","decisionMode":"majority"}' | jq .
+for jar in sam.cookies jo.cookies; do
+  while read -r option accepted; do
+    api "$jar" "/rooms/$id/votes/$option" -X PUT -d "{\"accepted\":$accepted}" | jq .progress
+  done < <(jq -r '.options[] | "\(.id) \(.title == "Picnic")"' <<< "$published")
+done
+api jo.cookies "/rooms/$id" | jq '{phase,winners,ownVotes}'
+# Keep the old jar unchanged to verify server-side invalidation.
+curl -fsS -b jo.cookies -H "Origin: $BASE_URL" -H 'Content-Type: application/json' \
+  -d '{}' "$BASE_URL/api/auth/sign-out" >/dev/null
+curl -sS -o /dev/null -w '%{http_code}\n' -b jo.cookies "$BASE_URL/me" # 401
+api sam.cookies /api/auth/sign-out -d '{}' >/dev/null
+rm sam.cookies jo.cookies
 ```
 
-Replace the placeholders with the top-level `id` and `code` from Sam's lobby.
-Use the code to join and the ID for room URLs.
-
-```bash
-ROOM_ID='<room id>'
-JOIN_CODE='<room code>'
-```
-
-### 4. Join as Jo
-
-```bash
-curl -sS "$BASE_URL/rooms/join" -H "Authorization: Bearer $JO_TOKEN" \
-  -H 'Content-Type: application/json' -d "{\"code\":\"$JOIN_CODE\",\"displayName\":\"Jo\"}" | jq .
-```
-
-Check that `roster` includes both Sam and Jo before starting.
-
-### 5. Start the room as Sam
-
-```bash
-curl -sS -X POST "$BASE_URL/rooms/$ROOM_ID/start" -H "Authorization: Bearer $SAM_TOKEN" | jq .
-```
-
-### 6. Ask for suggestions as Sam
-
-```bash
-curl -sS "$BASE_URL/rooms/$ROOM_ID/prompt" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"text":"Weekend ideas?"}' | jq .
-```
-
-Sam can see the three suggestions in `draft`. Voting is not open yet.
-
-### 7. Publish the options as Sam
-
-```bash
-curl -sS -X POST "$BASE_URL/rooms/$ROOM_ID/publish" -H "Authorization: Bearer $SAM_TOKEN" | jq .
-```
-
-Check for `phase: "voting"`. In the **published `options`**, find each title
-and copy its `id` into the matching variable below.
-
-```bash
-PICNIC_ID='<Picnic id>'
-GAMES_ID='<Board games id>'
-MOVIE_ID='<Movie night id>'
-```
-
-### 8. Cast all six votes
-
-Sam accepts Picnic and rejects the other two:
-
-```bash
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$PICNIC_ID" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":true}' | jq .
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$GAMES_ID" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":false}' | jq .
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$MOVIE_ID" -H "Authorization: Bearer $SAM_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":false}' | jq .
-```
-
-Jo makes the same choices using Jo's token. The last vote triggers the tally.
-
-```bash
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$PICNIC_ID" -H "Authorization: Bearer $JO_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":true}' | jq .
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$GAMES_ID" -H "Authorization: Bearer $JO_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":false}' | jq .
-curl -sS -X PUT "$BASE_URL/rooms/$ROOM_ID/votes/$MOVIE_ID" -H "Authorization: Bearer $JO_TOKEN" \
-  -H 'Content-Type: application/json' -d '{"accepted":false}' | jq .
-```
-
-### 9. Read the result as Jo
-
-```bash
-curl -sS "$BASE_URL/rooms/$ROOM_ID" -H "Authorization: Bearer $JO_TOKEN" | jq .
-```
-
-Look for `phase: "completed"` and `progress: {"cast":6,"required":6}`.
-The only ID in `winners` should match the `options` entry titled `Picnic`.
+The final room snapshot should show `completed` and Picnic's ID as the only winner.

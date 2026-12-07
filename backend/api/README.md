@@ -1,38 +1,32 @@
-# Mock room API
+# Room API: local setup and staging
 
-To run the API on your laptop against Render Postgres, use Node 24 and run the following from the repository root. Replace the example connection string with your dedicated demo database's **External Database URL** from Render. Keep it private.
+The API uses self-hosted Better Auth sessions for anonymous players and email/password accounts. Auth and rooms share one Postgres database (`DATABASE_URL`); no external identity provider or messaging service is needed. The old guest-token client is incompatible. Do not repoint the current frontend.
+
+## Run locally
+
+Use Node 24. From the repository root:
 
 ```sh
 cd backend/api
-npm i
-export DATABASE_URL='postgresql://USER:PASSWORD@HOST:5432/DB_NAME'
-export PGSSLMODE=verify-full
+npm ci
+export DATABASE_URL='postgresql://USER:PASSWORD@localhost:5432/DB_NAME'
+export BETTER_AUTH_URL='http://localhost:3000'
+# Generate once; keep the secret private and reuse it across restarts.
+export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 npm start
 ```
 
-`DATABASE_URL` selects the database; `PGSSLMODE=verify-full` tells the driver to encrypt the connection and verify the database server's identity. Run both exports in the same terminal as `npm start`. To use an existing local database instead, use `localhost` as the host and omit the TLS export if your local server does not use TLS (`unset PGSSLMODE` if already set).
+`BETTER_AUTH_URL` is the public origin (scheme, host, and optional port), not the `/api/auth` path. Match it to the listener (`PORT` defaults to `3000`) or public proxy. For a remote Render database accessed from your laptop, use its external database URL and set `PGSSLMODE=verify-full` to verify the server's identity.
 
-The API creates its two demo tables on startup and listens on `PORT` (default `3000`). Guest identities and hashed tokens live in `guests`; each `rooms` row holds one game's state, locked during updates.
+Start with an **empty schema** in the dedicated demo database. On startup the API applies its baseline idempotently: Better Auth tables, the auth-user-to-player mapping, and room state. Restarting with the same database and secret preserves sessions and rooms. There is no separate migration command, destructive reset, legacy `guests` table migration, or token conversion.
 
-On Render use root **`backend/api`**, build **`npm i`**, start **`npm start`**, and health check **`/healthz`**. Set `DATABASE_URL` to your Render Postgres internal URL. Run a single instance: WebSocket broadcasts are local to the service. No AI or places keys are needed.
+## Isolated staging checklist (not a live deployment)
 
-## Play through a room
+1. In `backend/api`, run `npm run typecheck` and `npm test` (tests use disposable local Postgres; run as a non-root user).
+2. For a staging Render web service, use root `backend/api`, build `npm ci`, start `npm start`, and health check `/healthz`. Use a **single instance**: room notifications are process-local. Configure `DATABASE_URL` with the staging database's internal URL, `BETTER_AUTH_SECRET` with a persistent staging-only secret, and `BETTER_AUTH_URL` with the public HTTPS origin.
+3. Check `GET /healthz` for `{"ready":true}`. With [separate cookie jars](test/curl.md), sign in two players, verify `/me`, then create and join a room. Connect a member's WebSocket with its session cookie. Make a room change, observe `room.updated`, and fetch that member's snapshot. Sign out: `/me` and a new socket handshake must reject the old session, and its open socket must receive no further notifications.
+4. Restart the staging service and confirm the other player's session and room still work. Do not use production data or change frontend hosting/configuration as part of this check.
 
-Send JSON bodies with `Content-Type: application/json`. `POST /guests` returns `{id, token}`. Save the token and send `Authorization: Bearer <token>` with every room request. Create a different guest for each phone.
+For future web integration, serve one browser-facing HTTPS origin that proxies `/api/auth/*`, `/me`, `/rooms/*` (including WebSocket upgrades), and `/rooms` to the backend. The frontend need not be hosted on Render. A browser upgrade must have an `Origin` exactly matching `BETTER_AUTH_URL`. An authenticated native client may omit `Origin` but must still supply the session cookie. Never put credentials in the WebSocket URL.
 
-| Method and path | Who / body |
-|---|---|
-| `POST /rooms` | Host: `{"displayName":"Sam","decisionMode":"majority"}` (`unanimous` also supported). Returns `id` and `code` in the snapshot. |
-| `POST /rooms/join` | Guest: `{"code":"<code>","displayName":"Jo"}`. New members may only join the lobby. |
-| `POST /rooms/:id/start` | Host: lock roster and open prompting. |
-| `POST /rooms/:id/prompt` | Host: `{"text":"Weekend ideas?"}`. Get a canned reply and three fixture options. |
-| `POST /rooms/:id/publish` | Host: make the draft visible and start voting. |
-| `PUT /rooms/:id/votes/:optionId` | Member: `{"accepted":true,"reason":"Sounds fun"}`. Send once after entering or skipping the optional reason. A vote cannot be changed. |
-| `GET /rooms/:id` | Member: restore roster, options, own votes, progress and winner IDs. Host also sees conversation, draft and retry summary. |
-| `POST /rooms/:id/cancel` | Host: close an unfinished room without a winner. |
-
-After all members vote on all options, majority returns every top-scoring option; unanimous returns every option accepted by everyone. If nobody agrees in unanimous mode, the same members start a new round at prompting. Old option IDs cannot be reused.
-
-Connect to `wss://<service>/rooms/:id/events` (`ws://` locally) with the same bearer header using a native client. Fetch the snapshot when connected and again on `{"type":"room.updated"}`. On disconnect, reconnect and fetch; events are not replayed. Browser WebSocket clients cannot attach custom headers. Treat tokens as credentials. This is a guest-only demo: use fictional feedback, not personal data.
-
-`npm run typecheck` checks the TypeScript service. `npm test` starts a temporary local PostgreSQL cluster and exercises the HTTP and WebSocket flow with separate guest sessions (run as a non-root user).
+See the [API reference](../../docs/api.md) for session, player identity, room and reconnect contracts. Browser/device integration and production rollout are separate work.

@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { roomsApi } from '@/api/rooms';
-import { useSession } from '@/auth/SessionProvider';
+import { errorMessage } from '@/api/client';
 import BackButton from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -17,7 +17,6 @@ import { formatCode, useRoom } from '@/room/RoomProvider';
 export function RoomReady() {
   const router = useRouter();
   const { room, me, run } = useRoom();
-  const { handleApiError } = useSession();
   const [showPeople, setShowPeople] = useState(true);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [dialog, setDialog] = useState<'start' | 'cancel' | null>(null);
@@ -62,7 +61,7 @@ export function RoomReady() {
       }
       setDialog(null);
     } catch (error) {
-      setDialogError(handleApiError(error));
+      setDialogError(errorMessage(error));
     } finally {
       setBusy(false);
     }
