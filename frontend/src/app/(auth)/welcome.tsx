@@ -13,9 +13,11 @@ import { PlayfairDisplay_700Bold } from '@expo-google-fonts/playfair-display';
 import { PressStart2P_400Regular } from '@expo-google-fonts/press-start-2p';
 import { SpecialElite_400Regular } from '@expo-google-fonts/special-elite';
 import { useFonts } from 'expo-font';
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { errorMessage } from '@/api/client';
+import { useSession } from '@/auth/SessionProvider';
 import { Button } from '@/components/Button';
 import { colors, fonts } from '@/constants/theme';
 
@@ -58,6 +60,21 @@ export default function WelcomeScreen() {
   const [logInIn] = useState(() => new Animated.Value(0));
   const [dealFont, setDealFont] = useState<string | null>(null); // null = not shown yet
   const [buttonsReady, setButtonsReady] = useState(false);
+  const { continueAsGuest } = useSession();
+  const [guestBusy, setGuestBusy] = useState(false);
+  const [guestError, setGuestError] = useState<string | null>(null);
+
+  // Success needs no navigation: the root layout sees you're signed in and opens Rooms.
+  const handleGuest = async () => {
+    setGuestError(null);
+    setGuestBusy(true);
+    try {
+      await continueAsGuest();
+    } catch (error) {
+      setGuestError(errorMessage(error));
+      setGuestBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (!fontsLoaded) return; // the screen is just the cream background until fonts load
@@ -137,6 +154,31 @@ export default function WelcomeScreen() {
         <Animated.View style={appear(logInIn)}>
           <Button title="Log In" color="orange" onPress={() => router.push('/login')} />
         </Animated.View>
+        <Animated.View style={[appear(logInIn), styles.guest]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Continue as a guest. No account needed."
+            accessibilityState={{ busy: guestBusy }}
+            disabled={guestBusy}
+            onPress={handleGuest}
+            hitSlop={8}
+            style={({ pressed }) => [styles.guestButton, pressed && styles.pressed]}
+          >
+            {guestBusy ? <ActivityIndicator color={colors.navy} /> : <Text style={styles.guestText}>Continue as a guest</Text>}
+          </Pressable>
+          <Text style={styles.guestNote}>No account needed. You can create one later.</Text>
+          {guestError && (
+            <Text style={styles.guestError} accessibilityLiveRegion="assertive">
+              {guestError}
+            </Text>
+          )}
+        </Animated.View>
+      </View>
+
+      <View style={styles.footer}>
+        <Link href="/about" style={styles.footerLink}>About</Link>
+        <Link href="/team" style={styles.footerLink}>Meet the team</Link>
+        <Link href="/contact" style={styles.footerLink}>Contact</Link>
       </View>
     </View>
   );
@@ -157,4 +199,12 @@ const styles = StyleSheet.create({
   dealBox: { width: 150, marginLeft: -6, justifyContent: 'center' },
   deal: { fontSize: 56, color: colors.navy },
   buttons: { gap: 28, alignItems: 'center' },
+  guest: { alignItems: 'center', gap: 6 },
+  guestButton: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
+  guestText: { fontFamily: fonts.button, fontSize: 18, color: colors.navy, textDecorationLine: 'underline' },
+  guestNote: { fontFamily: fonts.regular, fontSize: 13, color: colors.navy },
+  guestError: { maxWidth: 300, fontFamily: fonts.medium, fontSize: 13, color: colors.errorText, textAlign: 'center' },
+  pressed: { opacity: 0.7 },
+  footer: { position: 'absolute', bottom: 32, flexDirection: 'row', gap: 20 },
+  footerLink: { fontFamily: fonts.medium, fontSize: 14, color: colors.navy, textDecorationLine: 'underline' },
 });

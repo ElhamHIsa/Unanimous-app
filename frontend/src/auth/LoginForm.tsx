@@ -15,7 +15,7 @@ import { USE_MOCK_API } from '@/config';
 type Errors = { email?: string; password?: string };
 
 export default function LoginForm({ switching = false }: { switching?: boolean }) {
-  const { logIn, continueAsGuest } = useSession();
+  const { logIn } = useSession();
   const passwordRef = useRef<TextFieldRef>(null);
 
   const [email, setEmail] = useState('');
@@ -44,18 +44,6 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
       setFormError(errorMessage(error));
     } finally {
       setConfirming(false);
-      setBusy(null);
-    }
-  };
-
-  const handleGuest = async () => {
-    setFormError(null);
-    setBusy('guest');
-    try {
-      await continueAsGuest();
-    } catch (error) {
-      setFormError(errorMessage(error));
-    } finally {
       setBusy(null);
     }
   };
@@ -116,7 +104,6 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
         size="regular"
         fullWidth
         loading={busy === 'login'}
-        disabled={busy === 'guest'}
         onPress={submit}
         style={styles.primary}
       />
@@ -127,21 +114,9 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
           confirmLabel="Switch account" busy={busy === 'login'} onConfirm={handleLogIn} onCancel={() => setConfirming(false)} />
       ) : (
         <>
-          <View style={styles.divider}>
-            <View style={styles.line} />
-            <Text style={styles.dividerText}>or</Text>
-            <View style={styles.line} />
-          </View>
-          <Button
-            title="Continue as guest"
-            size="regular"
-            color="white"
-            fullWidth
-            loading={busy === 'guest'}
-            disabled={busy === 'login'}
-            onPress={handleGuest}
-          />
-          <Text style={styles.guestNote}>Join rooms as a guest. Create an account later to keep access.</Text>
+          <Link href="/welcome" replace style={styles.guestLink}>
+            Just looking? Continue as a guest
+          </Link>
           <View style={styles.switchRow}>
             <Text style={styles.switchText}>New here?</Text>
             <Link href="/signup" replace style={styles.switchLink}>Create account</Link>
@@ -172,15 +147,14 @@ const styles = StyleSheet.create({
   subtitle: { marginTop: spacing.sm, fontFamily: fonts.regular, fontSize: fontSize.md, color: colors.navy },
   form: { marginTop: spacing.xxl, gap: spacing.xl },
   primary: { marginTop: spacing.xxl },
-  divider: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginVertical: spacing.xl },
-  line: { flex: 1, height: 1, backgroundColor: colors.navy },
-  dividerText: { fontFamily: fonts.regular, fontSize: fontSize.sm, color: colors.navy },
-  guestNote: {
-    marginTop: spacing.sm,
-    fontFamily: fonts.regular,
-    fontSize: fontSize.sm,
+  guestLink: {
+    alignSelf: 'center',
+    marginTop: spacing.xl,
+    padding: spacing.sm,
+    fontFamily: fonts.medium,
+    fontSize: 14,
     color: colors.navy,
-    textAlign: 'center',
+    textDecorationLine: 'underline',
   },
   switchRow: {
     flexDirection: 'row',
