@@ -9,7 +9,7 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 - **Guest accounts**: signing up keeps your current seat and votes. Switching to an existing account or signing out can cost you access to your guest rooms.
 
 ### 2. Rooms
-- **Rooms home**: create a room or join by code. Recent room history is available only in the offline demo for now.
+- **Rooms home**: create a room, join by code, or resume a recent room.
 - **Create a room**: pick how the group decides.
   - **Unanimous**: everyone must agree on the same option.
   - **Majority**: the option with the most votes wins.
@@ -30,6 +30,14 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 - **Results**: depending on the room mode, the app shows the winning option, tied options, or, if a Unanimous room has no agreement, sends the group back to prompting.
 
 See the [data model](docs/erd.md) and [architecture](docs/architecture.md) for the diagrams behind this flow.
+
+## Deploy staging on Render
+
+1. Reuse the existing staging API and Postgres. Follow the [API deployment checklist](backend/api/README.md) with a revision containing Better Auth. Confirm `/healthz` returns `{"ready":true}` **and** `/me` without cookies returns JSON with status 401. An HTML 404 on `/me` or `/api/auth/get-session` means the deployed routes do not match this frontend; check the deployed branch, commit and service root before proceeding. Preserve the database and secret; if upgrading from the old API, back up the database and use a clean schema rather than resetting it.
+2. On the pushed deployment branch, create a Render **Web Service** in the API's region, with root directory `frontend`, runtime **Docker**, Dockerfile `./Dockerfile`, build context `.`, and health check `/healthz`. Set `API_UPSTREAM` on this service to the API's internal HTTP origin including its port, or its public HTTPS origin if private networking is unavailable. Use an origin only, without a path or trailing slash. Do not use the frontend's own address. Render supplies `PORT`; the container serves the web export and proxies HTTP and WebSocket requests.
+3. Set `BETTER_AUTH_URL` **on the API** to the new **frontend** public HTTPS origin, then redeploy the API. Keep one API instance. No frontend secret, cross-origin cookie setting, or custom domain is needed. Through the frontend origin, verify `/healthz`, `/me` (JSON 401 before login), and a `/room/...` deep-link reload (frontend HTML).
+4. For device builds, set `EXPO_PUBLIC_API_URL` in the EAS **preview** environment to the same frontend origin, with plain-text visibility so it is available during config resolution. Leave `EXPO_PUBLIC_USE_MOCK_API` unset or false. From `frontend`, use `npx eas-cli@latest build --profile staging --platform all` with your configured Expo project and signing credentials. Rebuild when changing origins. The staging and production profiles reject missing, non-HTTPS or loopback origins and explicit mock mode. The URL in a distributed app is public; do not put credentials in it.
+5. Before any rollout, use separate guest sessions on web, iOS and Android to create/join a room, vote, receive a live update on the other client, disconnect/reconnect, upgrade a guest, resume a recent room and sign out. Verify native cold restore and background/foreground. Keep the offline demo a separate opt-in check. If deployment fails, restore the previous service revision and environment together; do not clear Postgres or rotate the session secret as a rollback step.
 
 ## Run the app locally
 

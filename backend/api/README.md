@@ -1,6 +1,6 @@
 # Room API: local setup and staging
 
-The API uses self-hosted Better Auth sessions for anonymous players and email/password accounts. Auth and rooms share one Postgres database (`DATABASE_URL`); no external identity provider or messaging service is needed. The old guest-token client is incompatible. Do not repoint the current frontend.
+The API uses self-hosted Better Auth sessions for anonymous players and email/password accounts. Auth and rooms share one Postgres database (`DATABASE_URL`); no external identity provider or messaging service is needed. The current frontend uses these sessions; the old guest-token client is incompatible.
 
 ## Run locally
 
@@ -27,6 +27,6 @@ Start with an **empty schema** in the dedicated demo database. On startup the AP
 3. Check `GET /healthz` for `{"ready":true}`. With [separate cookie jars](test/curl.md), sign in two players, verify `/me`, then create and join a room. Connect a member's WebSocket with its session cookie. Make a room change, observe `room.updated`, and fetch that member's snapshot. Sign out: `/me` and a new socket handshake must reject the old session, and its open socket must receive no further notifications.
 4. Restart the staging service and confirm the other player's session and room still work. Do not use production data or change frontend hosting/configuration as part of this check.
 
-For future web integration, serve one browser-facing HTTPS origin that proxies `/api/auth/*`, `/me`, `/rooms/*` (including WebSocket upgrades), and `/rooms` to the backend. The frontend need not be hosted on Render. A browser upgrade must have an `Origin` exactly matching `BETTER_AUTH_URL`. An authenticated native client may omit `Origin` but must still supply the session cookie. Never put credentials in the WebSocket URL.
+For [Render frontend staging](../../README.md#deploy-staging-on-render), use one browser-facing HTTPS origin that proxies `/api/auth/*`, `/me`, `/rooms/*` (including WebSocket upgrades), and `/rooms` to the backend. A browser upgrade must have an `Origin` exactly matching `BETTER_AUTH_URL`. An authenticated native client may omit `Origin` but must still supply the session cookie. Never put credentials in the WebSocket URL.
 
 See the [API reference](../../docs/api.md) for session, player identity, room and reconnect contracts. Browser/device integration and production rollout are separate work.
