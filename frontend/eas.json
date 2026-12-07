@@ -1,0 +1,13 @@
+{
+  "build": {
+    "staging": {
+      "distribution": "internal",
+      "environment": "preview",
+      "env": { "REQUIRE_LIVE_API": "true" }
+    },
+    "production": {
+      "environment": "production",
+      "env": { "REQUIRE_LIVE_API": "true" }
+    }
+  }
+}
