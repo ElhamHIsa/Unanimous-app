@@ -4,7 +4,7 @@ import { useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { roomsApi } from '@/api/rooms';
 import type { RoomOption, RosterMember } from '@/api/types';
-import { useSession } from '@/auth/SessionProvider';
+import { errorMessage } from '@/api/client';
 import { initials } from '@/components/Avatar';
 import BackButton from '@/components/BackButton';
 import { CenteredMessage } from '@/components/CenteredMessage';
@@ -19,7 +19,6 @@ const FOLLOW_UPS = ['Make it cheaper', 'Somewhere closer', 'Make it an indoor ev
 
 export default function PromptScreen() {
   const { room, isHost, run } = useRoom();
-  const { handleApiError } = useSession();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [text, setText] = useState('');
   const [pending, setPending] = useState<string | null>(null); // the prompt being answered
@@ -42,9 +41,9 @@ export default function PromptScreen() {
     setText('');
     setError(null);
     try {
-      await run((token, roomId) => roomsApi.prompt(token, roomId, prompt));
+      await run((id) => roomsApi.prompt(id, prompt));
     } catch (e) {
-      setError(handleApiError(e));
+      setError(errorMessage(e));
       setText(prompt); // give the text back so it isn't lost
     } finally {
       setPending(null);
@@ -57,7 +56,7 @@ export default function PromptScreen() {
     try {
       await run(roomsApi.publish); // the room layout then moves everyone to the options
     } catch (e) {
-      setPublishError(handleApiError(e));
+      setPublishError(errorMessage(e));
       setPublishing(false);
     }
   };

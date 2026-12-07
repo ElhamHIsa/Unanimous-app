@@ -1,73 +1,77 @@
-// Session context: who is signed in, their token, and log in / sign up / guest / sign out.
-// The session is saved on the device, so reopening the app keeps you signed in.
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { AppState, Platform } from 'react-native';
 import { authApi } from '@/api/auth';
 import { ApiError, errorMessage } from '@/api/client';
-import type { AuthResponse, LogInInput, SignUpInput, User } from '@/api/types';
-import { clearSession, loadSession, saveSession } from '@/auth/storage';
+import { createSessionLifecycle } from '@/auth/lifecycle';
+import { removeLegacySession } from '@/auth/storage';
+import { USE_MOCK_API } from '@/config';
 
-interface SessionContextValue {
-  isLoading: boolean; // true while reading the saved session at startup
-  isSignedIn: boolean;
-  user: User | null;
-  token: string | null;
-  logIn: (input: LogInInput) => Promise<void>;
-  signUp: (input: SignUpInput) => Promise<void>;
-  continueAsGuest: () => Promise<void>;
-  signOut: () => Promise<void>;
-  // Turns any API error into a sentence for the screen. A 401 (session expired) also signs you out.
-  handleApiError: (error: unknown) => string;
+function createSessionSource() {
+  let channel: BroadcastChannel | null = null;
+  const lifecycle = createSessionLifecycle(authApi, () => channel?.postMessage('changed'));
+  function observeOtherTabs(refresh: () => void) {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    window.addEventListener('focus', refresh);
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(`unanimous.${USE_MOCK_API ? 'demo' : 'auth'}.changes`);
+      channel.onmessage = refresh;
+    }
+    return () => {
+      window.removeEventListener('focus', refresh);
+      channel?.close();
+      channel = null;
+    };
+  }
+  return { lifecycle, observeOtherTabs };
 }
 
-const SessionContext = createContext<SessionContextValue | null>(null);
+function useSessionState() {
+  const [{ lifecycle, observeOtherTabs }] = useState(createSessionSource);
+  const snapshot = useSyncExternalStore(lifecycle.subscribe, lifecycle.snapshot, lifecycle.snapshot);
+  const { session } = snapshot;
+
+  useEffect(() => {
+    void removeLegacySession().catch(() => { /* Storage may be disabled; never block cookie auth. */ });
+    const refresh = () => { void lifecycle.revalidate(); };
+    refresh();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refresh();
+    });
+    const cleanup = observeOtherTabs(refresh);
+    return () => {
+      lifecycle.invalidate();
+      subscription.remove();
+      cleanup?.();
+    };
+  }, [lifecycle, observeOtherTabs]);
+
+  const sessionId = session?.sessionId ?? null;
+  return useMemo(() => ({
+    status: snapshot.status,
+    isLoading: snapshot.status === 'loading',
+    isSignedIn: snapshot.status === 'ready',
+    sessionError: snapshot.status === 'error' ? errorMessage(snapshot.error) : null,
+    user: session?.user ?? null,
+    sessionId,
+    playerId: session?.playerId ?? null,
+    logIn: lifecycle.logIn,
+    signUp: lifecycle.signUp,
+    continueAsGuest: lifecycle.continueAsGuest,
+    signOut: lifecycle.signOut,
+    revalidate: lifecycle.revalidate,
+    handleApiError(error: unknown) {
+      if (error instanceof ApiError && error.status === 401 && sessionId && lifecycle.snapshot().session?.sessionId === sessionId) {
+        void lifecycle.revalidate();
+      }
+      return errorMessage(error);
+    },
+  }), [snapshot, session, sessionId, lifecycle]);
+}
+
+const SessionContext = createContext<ReturnType<typeof useSessionState> | null>(null);
 
 export function SessionProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<AuthResponse | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
-  // On startup, restore the saved session (if any).
-  useEffect(() => {
-    let active = true;
-    loadSession().then((saved) => {
-      if (!active) return;
-      setSession(saved);
-      setIsLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const value = useMemo<SessionContextValue>(() => {
-    // Save first, then update state: the guards in app/_layout.tsx react to the new state.
-    const start = async (next: AuthResponse) => {
-      await saveSession(next);
-      setSession(next);
-    };
-
-    const signOut = async () => {
-      await clearSession();
-      setSession(null);
-    };
-
-    return {
-      isLoading,
-      isSignedIn: session !== null,
-      user: session?.user ?? null,
-      token: session?.token ?? null,
-      logIn: async (input) => start(await authApi.logIn(input)),
-      signUp: async (input) => start(await authApi.signUp(input)),
-      continueAsGuest: async () => start(await authApi.continueAsGuest()),
-      signOut,
-      handleApiError: (error) => {
-        if (error instanceof ApiError && error.status === 401) {
-          signOut().catch(() => {});
-        }
-        return errorMessage(error);
-      },
-    };
-  }, [isLoading, session]);
-
+  const value = useSessionState();
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 

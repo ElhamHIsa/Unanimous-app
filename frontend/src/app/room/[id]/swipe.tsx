@@ -6,7 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomsApi } from '@/api/rooms';
-import { useSession } from '@/auth/SessionProvider';
+import { errorMessage } from '@/api/client';
 import { CenteredMessage } from '@/components/CenteredMessage';
 import { FormError } from '@/components/FormError';
 import { OptionDetailsSheet } from '@/components/OptionDetails';
@@ -20,7 +20,6 @@ import { modeRule, remainingOptions } from '@/room/voting';
 export default function SwipeScreen() {
   const router = useRouter();
   const { room, roomId, run } = useRoom();
-  const { handleApiError } = useSession();
   const [decision, setDecision] = useState<{ optionId: string; accepted: boolean } | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -41,10 +40,10 @@ export default function SwipeScreen() {
     setBusy(true);
     setError(null);
     try {
-      await run((token, id) => roomsApi.vote(token, id, decision.optionId, { accepted: decision.accepted, reason }));
+      await run((id) => roomsApi.vote(id, decision.optionId, { accepted: decision.accepted, reason }));
       setDecision(null);
     } catch (e) {
-      setError(handleApiError(e));
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

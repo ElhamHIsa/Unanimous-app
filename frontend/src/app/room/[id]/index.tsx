@@ -8,12 +8,9 @@ import { useRoom } from '@/room/RoomProvider';
 
 export default function RoomIndexScreen() {
   const router = useRouter();
-  const { room, error, isHost } = useRoom();
+  const { room, isHost } = useRoom();
   const backToRooms = () => router.replace('/');
 
-  if (error && !room) {
-    return <CenteredMessage title="Can’t open this room" message={error} actionLabel="Back to rooms" onAction={backToRooms} />;
-  }
   if (!room) {
     return <CenteredMessage loading message="Opening the room…" />;
   }

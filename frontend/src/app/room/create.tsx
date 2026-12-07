@@ -1,5 +1,4 @@
 // Create room (Figma "Create room"): pick Unanimous or Majority, then open the new room.
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { roomsApi } from '@/api/rooms';
@@ -11,6 +10,7 @@ import { FormError } from '@/components/FormError';
 import Screen from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { colors, fonts, spacing } from '@/constants/theme';
+import { useRoomEntry } from '@/room/useRoomEntry';
 
 const MODES: { value: DecisionMode; title: string; description: string }[] = [
   {
@@ -26,32 +26,22 @@ const MODES: { value: DecisionMode; title: string; description: string }[] = [
 ];
 
 export default function CreateRoomScreen() {
-  const router = useRouter();
-  const { user, token, handleApiError } = useSession();
+  const { user, handleApiError } = useSession();
+  const { enter, busy } = useRoomEntry();
   const [mode, setMode] = useState<DecisionMode>('unanimous');
   const [name, setName] = useState(user && !user.isGuest ? user.displayName : '');
   const [nameError, setNameError] = useState<string>();
   const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const handleCreate = async () => {
-    if (!token) return;
     const displayName = name.trim();
     if (!displayName) {
       setNameError('Enter the name people will see.');
       return;
     }
 
-    setBusy(true);
     setFormError(null);
-    try {
-      const room = await roomsApi.create(token, { displayName, decisionMode: mode });
-      // replace: Back from the new room goes to Home, not to this form.
-      router.replace({ pathname: '/room/[id]', params: { id: room.id } });
-    } catch (error) {
-      setFormError(handleApiError(error));
-      setBusy(false);
-    }
+    await enter(() => roomsApi.create({ displayName, decisionMode: mode }), (error) => setFormError(handleApiError(error)));
   };
 
   return (

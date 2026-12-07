@@ -1,6 +1,7 @@
-// Runtime config, read from .env (only EXPO_PUBLIC_* variables reach the app).
+import { Platform } from 'react-native';
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
+export const API_URL = Platform.OS === 'web'
+  ? (typeof window !== 'undefined' ? window.location.origin : 'http://localhost')
+  : (process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000').replace(/\/$/, '');
 
-// true until the backend is ready: the app talks to an in-app mock (step 2).
-export const USE_MOCK_API = process.env.EXPO_PUBLIC_USE_MOCK_API !== 'false';
+export const USE_MOCK_API = process.env.EXPO_PUBLIC_USE_MOCK_API === 'true';

@@ -2,32 +2,34 @@
 
 export interface User {
   id: string;
-  username: string | null; // null for guests
+  email: string | null;
   displayName: string;
   isGuest: boolean;
 }
 
-// What log in, sign up and "continue as guest" all return.
 export interface AuthResponse {
-  token: string; // send as "Authorization: Bearer <token>"
+  sessionId: string;
+  playerId: string;
   user: User;
 }
 
 export interface SignUpInput {
   displayName: string;
-  username: string;
+  email: string;
   password: string;
 }
 
 export interface LogInInput {
-  username: string;
+  email: string;
   password: string;
 }
 
 export interface AuthApi {
-  signUp(input: SignUpInput): Promise<AuthResponse>;
-  logIn(input: LogInInput): Promise<AuthResponse>;
-  continueAsGuest(): Promise<AuthResponse>;
+  restore(): Promise<AuthResponse | null>;
+  signUp(input: SignUpInput): Promise<void>;
+  logIn(input: LogInInput): Promise<void>;
+  continueAsGuest(): Promise<void>;
+  signOut(): Promise<void>;
 }
 
 // ---------------------------------------------------------------------------
@@ -38,7 +40,7 @@ export type DecisionMode = 'majority' | 'unanimous';
 export type RoomPhase = 'lobby' | 'prompting' | 'voting' | 'completed' | 'cancelled';
 
 export interface RosterMember {
-  id: string; // user id
+  id: string; // player id, not the auth user id
   displayName: string;
   role: 'host' | 'guest';
 }
@@ -90,15 +92,15 @@ export interface RoomSummary {
 }
 
 export interface RoomsApi {
-  create(token: string, input: { displayName: string; decisionMode: DecisionMode }): Promise<Room>;
-  join(token: string, input: { code: string; displayName: string }): Promise<Room>;
-  get(token: string, roomId: string): Promise<Room>;
-  listMine(token: string): Promise<RoomSummary[]>;
-  start(token: string, roomId: string): Promise<Room>;
-  prompt(token: string, roomId: string, text: string): Promise<Room>;
-  publish(token: string, roomId: string): Promise<Room>;
-  vote(token: string, roomId: string, optionId: string, input: { accepted: boolean; reason?: string }): Promise<Room>;
-  cancel(token: string, roomId: string): Promise<Room>;
+  create(input: { displayName: string; decisionMode: DecisionMode }): Promise<Room>;
+  join(input: { code: string; displayName: string }): Promise<Room>;
+  get(roomId: string): Promise<Room>;
+  listMine?(): Promise<RoomSummary[]>;
+  start(roomId: string): Promise<Room>;
+  prompt(roomId: string, text: string): Promise<Room>;
+  publish(roomId: string): Promise<Room>;
+  vote(roomId: string, optionId: string, input: { accepted: boolean; reason?: string }): Promise<Room>;
+  cancel(roomId: string): Promise<Room>;
   // Calls onChange whenever the room may have changed. Returns a function that stops listening.
-  subscribe(token: string, roomId: string, onChange: () => void): () => void;
+  subscribe(roomId: string, onChange: () => void, onError: (error: unknown) => void): () => void;
 }
