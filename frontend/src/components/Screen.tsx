@@ -46,7 +46,7 @@ export default function Screen({ children, tone = 'yellow', center = false, wide
             {body}
           </ScrollView>
         ) : (
-          <View style={[styles.container, center && styles.center]}>{body}</View>
+            <View style={[styles.container, styles.fixed, center && styles.center]}>{body}</View>
         )}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -58,5 +58,9 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, alignItems: 'center' },
   center: { justifyContent: 'center' },
   content: { width: '100%', paddingBottom: spacing.xxl },
-  fill: { flex: 1 },
+  // Screens that scroll on their own (the planning chat): fill the window exactly.
+  // minHeight: 0 matters on web, where content can otherwise push past the bottom
+  // of the window instead of letting the inner ScrollView scroll.
+  fixed: { flex: 1, minHeight: 0 },
+  fill: { flex: 1, minHeight: 0 },
 });

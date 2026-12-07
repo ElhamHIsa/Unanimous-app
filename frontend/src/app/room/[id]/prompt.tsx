@@ -309,7 +309,7 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.35 },
   pressed: { opacity: 0.8 },
 
-  chat: { flex: 1 },
+  chat: { flex: 1, minHeight: 0 }, // web: scroll inside, instead of growing past the window
   chatContent: { paddingVertical: 20, gap: 20 },
   intro: { flexDirection: 'row', gap: spacing.md },
   introText: { flex: 1 },

@@ -1,5 +1,5 @@
 // Profile tab: who you're signed in as, and log out.
-import { router } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { errorMessage } from '@/api/client';
@@ -61,6 +61,12 @@ function Profile() {
       )}
 
       {error && <FormError message={error} />}
+      <View style={styles.more}>
+        <Text style={styles.moreTitle}>More</Text>
+        <Link href="/about" style={styles.moreLink}>About Unanimous</Link>
+        <Link href="/team" style={styles.moreLink}>Meet the team</Link>
+        <Link href="/contact" style={styles.moreLink}>Contact us</Link>
+      </View>
       <Button title="Log out" size="regular" fullWidth loading={busy} onPress={user.isGuest ? () => setConfirming(true) : logout} style={styles.logout} />
       {user.isGuest && <ConfirmDialog visible={confirming} title="Log out as a guest?"
         message="You may lose access to your guest rooms. Create an account first to keep them."
@@ -78,4 +84,7 @@ const styles = StyleSheet.create({
   note: { marginTop: spacing.xl, gap: spacing.md, padding: spacing.lg, borderRadius: 14, backgroundColor: colors.creamLight },
   noteText: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.brown },
   logout: { marginTop: spacing.xxl },
+  more: { marginTop: spacing.xxl, gap: spacing.md },
+  moreTitle: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 1.4, color: colors.brown },
+  moreLink: { fontFamily: fonts.semibold, fontSize: 16, color: colors.brown, textDecorationLine: 'underline' },
 });
