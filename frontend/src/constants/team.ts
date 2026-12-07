@@ -10,22 +10,22 @@ export interface TeamMember {
 // TODO(team): confirm every name, role and blurb before the demo.
 export const TEAM: TeamMember[] = [
   {
-    name: 'Roberto Pena',
-    role: 'Frontend & UX',
-    blurb: 'FILL IN',
-  },
-  {
-    name: 'Elham Isa',
+    name: 'FILL IN',
     role: 'FILL IN',
     blurb: 'FILL IN',
   },
   {
-    name: 'Felipe Balart',
+    name: 'FILL IN',
     role: 'FILL IN',
     blurb: 'FILL IN',
   },
   {
-    name: 'Rampiggy', // TODO(team): real name
+    name: 'FILL IN',
+    role: 'FILL IN',
+    blurb: 'FILL IN',
+  },
+  {
+    name: 'FILL IN',
     role: 'FILL IN',
     blurb: 'FILL IN',
   },
