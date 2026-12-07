@@ -10,6 +10,9 @@
     "test": "node --test test/*.test.js"
   },
   "dependencies": {
+    "@better-auth/core": "1.7.29",
+    "@better-auth/expo": "1.7.29",
+    "better-auth": "1.7.29",
     "express": "^5.1.0",
     "pg": "^8.16.0",
     "ws": "^8.18.0"

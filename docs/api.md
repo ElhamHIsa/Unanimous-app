@@ -1,10 +1,10 @@
 # Unanimous mock API
 
-Use the Render **web service URL** as the base URL. For example, `https://your-service.onrender.com`. Paths start at `/`, not `/api`. For requests with a JSON body, set `Content-Type: application/json`. Where the reference says **no body**, leave the request body empty.
+Use the configured public origin as the base URL (e.g. `http://localhost:3000` locally). Only Better Auth routes use the `/api/auth` prefix. For requests with a JSON body, set `Content-Type: application/json`. Where the reference says **no body**, leave the request body empty.
 
-`/healthz` and `/guests` are public. For every `/rooms` request, including the WebSocket handshake, send `Authorization: Bearer <token>` using the token from `POST /guests`. Each player needs a separate token. Keep it private and save it to resume the same seat; a display name is not a credential.
+`/healthz` is public. `/me`, all room endpoints and the WebSocket handshake use the same Better Auth session cookie. Preserve `Set-Cookie` responses in a cookie jar; use separate jars for independent players. Neither `Authorization: Bearer` nor `POST /guests` is supported.
 
-The examples follow Sam (host) and Jo (guest) in one majority room. IDs, join code and token are illustrative. Share the **code** to invite someone; use the **room `id`** for `:id` in paths and a published **option `id`** for `:optionId`. Room endpoints return the room as seen by the caller. Only the host sees `conversation`, `draft` and `retrySummary`; each member sees only their own votes.
+The examples follow Sam (host) and Jo (guest) in one majority room. Share the **code** to invite someone; use the **room `id`** for `:id` in paths and a published **option `id`** for `:optionId`. Room endpoints return the room as seen by the caller. Only the host sees `conversation`, `draft` and `retrySummary`; each member sees only their own votes.
 
 ## 1. `GET /healthz` — check readiness
 
@@ -20,26 +20,30 @@ The examples follow Sam (host) and Jo (guest) in one majority room. IDs, join co
 {"ready": false}
 ```
 
-## 2. `POST /guests` — get a guest identity
+## 2. Establish a session and read your player ID
 
-**Public · No body.** Call once per player, not once per room. The response `id` identifies that player in the roster. Use `token`, not `id`, in the bearer header.
+| Better Auth endpoint | Request / purpose |
+|---|---|
+| `POST /api/auth/sign-in/anonymous` | Send `{}` to start playing without an account. |
+| `POST /api/auth/sign-up/email` | Send `{"name":"Sam","email":"sam@example.com","password":"<new password>"}`. Include the current anonymous session cookie to keep that player's seat when creating a **new** account. |
+| `POST /api/auth/sign-in/email` | Send `{"email":"sam@example.com","password":"<password>"}`. Signing in to an **existing** account resumes that account's player ID; it does not transfer the guest's seat or votes. |
+| `GET /api/auth/get-session` | Read Better Auth's session and user. This is not the game roster identity. |
+| `POST /api/auth/sign-out` | Send `{}` with the session cookie to invalidate the session. |
 
-**201 Created**
+Use the cookie from the successful auth response, not a token from its JSON body. For cookie-authenticated auth POSTs, browser and command-line clients use `Origin: <public origin>`; the Expo auth client can send its `expo-origin` for the configured `unanimous://` scheme. On failed signup (e.g. email already registered), keep the anonymous session; do not clear its cookie or create a new player. No Google login, SMS, email verification or password-reset flow is part of this backend.
+
+**`GET /me` · Session required · No body.** Returns the stable game `playerId` used in the roster, host checks and votes. Do not send a player ID to prove identity. After an anonymous player signs up for a new account, `/me` returns the same ID, even on a later login.
+
+**200 OK**
 ```json
-{
-  "id": "00000000-0000-4000-8000-000000000001",
-  "token": "example-only-replace-with-your-returned-token"
-}
+{"playerId":"00000000-0000-4000-8000-000000000001"}
 ```
 
-**500 Internal Server Error** — the service could not create the guest:
-```json
-{"error": "Internal error"}
-```
+**401 Unauthorized** — missing, expired or revoked session.
 
 ## 3. `POST /rooms` — create a room
 
-**Guest token required.** The creator becomes host. `displayName` must be 1–50 characters after trimming; `decisionMode` is either `"majority"` or `"unanimous"`.
+**Session required.** The creator becomes host. `displayName` must be 1–50 characters after trimming; `decisionMode` is either `"majority"` or `"unanimous"`.
 
 **Request**
 ```json
@@ -68,16 +72,13 @@ The examples follow Sam (host) and Jo (guest) in one majority room. IDs, join co
 {"error": "Invalid decisionMode"}
 ```
 
-**401 Unauthorized** — missing or invalid bearer token (applies to all room routes):
-```json
-{"error": "Guest token required"}
-```
+**401 Unauthorized** — missing or invalid session (applies to all room routes).
 
 ## 4. `POST /rooms/join` — take a seat
 
-**Guest token required.** Send the shared join code and a display name (1–50 characters). The code is case-insensitive. Only new members are blocked after the host starts; an existing member using the same token gets their current seat back.
+**Session required.** Send the shared join code and a display name (1–50 characters). The code is case-insensitive. Only new members are blocked after the host starts; an existing member with the same player ID gets their current seat back.
 
-**Request** — sent with Jo’s token:
+**Request** — sent with Jo’s session cookie:
 ```json
 {"code": "A1B2C3D4", "displayName": "Jo"}
 ```
@@ -258,7 +259,7 @@ The final required vote triggers the tally. In **majority**, every option tied f
 }
 ```
 
-**403 Forbidden** — valid guest token, but the caller has no seat in this room:
+**403 Forbidden** — valid session, but the caller has no seat in this room:
 ```json
 {"error": "Not a room member"}
 ```
@@ -289,13 +290,13 @@ The final required vote triggers the tally. In **majority**, every option tied f
 
 ## 11. `WebSocket /rooms/:id/events` — know when to refresh
 
-**Room member only.** Connect to `wss://your-service.onrender.com/rooms/:id/events` (`ws://` locally). Use a client that supports the bearer header on the upgrade request. Do not put the token in the URL. No request body or subscription message is needed.
+**Room member only.** Connect to `wss://<public-host>/rooms/:id/events` (`ws://` locally). Use the same session cookie as for HTTP. Browsers send the cookie on same-origin upgrades; the browser's `Origin` must exactly match `BETTER_AUTH_URL` (scheme, host and port). Native clients may omit `Origin` but must still send the cookie on the upgrade. Do not put credentials in the URL. No request body or subscription message is needed.
 
 **101 Switching Protocols** — the successful handshake has no JSON body. When room state changes, the server sends this JSON **message** to connected members:
 ```json
 {"type": "room.updated"}
 ```
 
-Fetch `GET /rooms/:id` when connected and again when a message arrives. If disconnected, reconnect with the saved token and fetch again; missed events are not replayed.
+Fetch `GET /rooms/:id` when connected and again when a message arrives. If disconnected, reconnect with a valid session and fetch again; missed events are not replayed. Expired and revoked sessions cannot continue receiving notifications.
 
-**Rejected handshake examples** (HTTP status, **no JSON body**): `401 Unauthorized` for a missing or invalid token on an existing room, `403 Forbidden` for a nonmember, or `404 Not Found` for an unknown room.
+**Rejected handshake examples** (HTTP status, **no JSON body**): `401 Unauthorized` for a missing or invalid session, `403 Forbidden` for a foreign Origin or a nonmember, or `404 Not Found` for an unknown room with an otherwise valid request.

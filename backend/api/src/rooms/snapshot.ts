@@ -1,9 +1,9 @@
 import { requireMember, type Room } from "./room.ts";
 
-export function snapshot(room: Room, guestId: string) {
-	const seat = requireMember(room, guestId);
+export function snapshot(room: Room, playerId: string) {
+	const seat = requireMember(room, playerId);
 	const ownVotes = room.votes
-		.filter((vote) => vote.user === guestId)
+		.filter((vote) => vote.user === playerId)
 		.map(({ option, accepted }) => ({ option, accepted }));
 
 	return {
