@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { HttpError } from "../errors.ts";
+import type { Place } from "../services/ai_retrieval_service.ts";
+import type { Plan } from "../services/planner.ts";
 import { requireText } from "../validation.ts";
 
-type Option = { id: string; title: string; details: string };
+// place: the real place behind the option (photo, price, location...), when the AI found one.
+type Option = { id: string; title: string; details: string; place?: Place | null };
 type Seat = { id: string; displayName: string; role: "host" | "guest" };
 type Vote = { user: string; option: string; accepted: boolean };
 type Feedback = {
@@ -91,12 +94,35 @@ export function startRoom(room: Room, playerId: string) {
 	room.phase = "prompting";
 }
 
-export function promptRoom(room: Room, playerId: string, prompt: unknown) {
+// Checked before calling the AI (so a guest can't spend AI credits) and again when saving.
+export function assertCanPrompt(room: Room, playerId: string) {
 	requireHost(room, playerId);
 	if (room.phase !== "prompting")
 		throw new HttpError(409, "Cannot prompt in the current room state");
+}
 
+// plan: the planning assistant's answer, or null to use the built-in sample ideas
+// (when no AI is configured, e.g. in tests).
+export function promptRoom(
+	room: Room,
+	playerId: string,
+	prompt: unknown,
+	plan: Plan | null = null,
+) {
+	assertCanPrompt(room, playerId);
 	const text = requireText(prompt, "text", 1000);
+
+	if (plan) {
+		room.conversation.push({ text, reply: plan.reply });
+		room.draft = plan.ideas.map(({ title, details, place }) => ({
+			id: randomUUID(),
+			title,
+			details,
+			place,
+		}));
+		return;
+	}
+
 	room.conversation.push({ text, reply: "Here are three sample ideas." });
 	const ideas = sampleRounds[(room.round - 1) % sampleRounds.length];
 	room.draft = ideas.map(([title, details]) => ({

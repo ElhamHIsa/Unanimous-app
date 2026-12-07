@@ -5,10 +5,12 @@ import { useEffect, useMemo, useState } from 'react';
 import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { RoomOption } from '@/api/types';
 import { initials } from '@/components/Avatar';
+import { PlaceFacts, PlacePhoto } from '@/components/PlaceInfo';
 import { colors, fonts, spacing } from '@/constants/theme';
 
 const SWIPE_X = 120; // drag this far sideways to decide
 const SWIPE_UP = 100; // drag this far up to open details
+const PHOTO_HEIGHT = 300; // the place's photo, shown big
 
 function flyOut(position: Animated.ValueXY, accepted: boolean, done: () => void) {
   Animated.timing(position, {
@@ -77,6 +79,17 @@ export function SwipeDeck({ option, disabled = false, onDecide, onDetails }: Swi
   const acceptOpacity = position.x.interpolate({ inputRange: [0, SWIPE_X], outputRange: [0, 1], extrapolate: 'clamp' });
   const rejectOpacity = position.x.interpolate({ inputRange: [-SWIPE_X, 0], outputRange: [1, 0], extrapolate: 'clamp' });
 
+  const stamps = (
+    <>
+      <Animated.View style={[styles.stamp, styles.acceptStamp, { opacity: acceptOpacity }]}>
+        <Text style={[styles.stampText, { color: colors.acceptDark }]}>ACCEPT</Text>
+      </Animated.View>
+      <Animated.View style={[styles.stamp, styles.rejectStamp, { opacity: rejectOpacity }]}>
+        <Text style={[styles.stampText, { color: colors.reject }]}>REJECT</Text>
+      </Animated.View>
+    </>
+  );
+
   return (
     <View>
       <Animated.View
@@ -86,18 +99,21 @@ export function SwipeDeck({ option, disabled = false, onDecide, onDetails }: Swi
         accessibilityHint="Swipe right to accept, left to reject, or up for more details. Or use the buttons below."
         style={[styles.card, { transform: [{ translateX: position.x }, { translateY: position.y }, { rotate }] }]}
       >
-        <View style={styles.hero}>
-          <Text style={styles.heroText}>{initials(option.title)}</Text>
-          <Animated.View style={[styles.stamp, styles.acceptStamp, { opacity: acceptOpacity }]}>
-            <Text style={[styles.stampText, { color: colors.acceptDark }]}>ACCEPT</Text>
-          </Animated.View>
-          <Animated.View style={[styles.stamp, styles.rejectStamp, { opacity: rejectOpacity }]}>
-            <Text style={[styles.stampText, { color: colors.reject }]}>REJECT</Text>
-          </Animated.View>
-        </View>
+        {option.place?.photoUrl ? (
+          // The place's photo, big. The stamps sit on top of it.
+          <PlacePhoto place={option.place} height={PHOTO_HEIGHT}>
+            {stamps}
+          </PlacePhoto>
+        ) : (
+          <View style={styles.hero}>
+            <Text style={styles.heroText}>{initials(option.title)}</Text>
+            {stamps}
+          </View>
+        )}
         <View style={styles.body}>
           <Text style={styles.eyebrow}>ON THE LIST</Text>
           <Text style={styles.title}>{option.title}</Text>
+          <PlaceFacts place={option.place} tone="dark" />
           <Text style={styles.details} numberOfLines={4}>
             {option.details}
           </Text>
@@ -174,11 +190,11 @@ const styles = StyleSheet.create({
   },
   hero: { height: 170, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.sky },
   heroText: { fontFamily: fonts.bold, fontSize: 56, color: colors.navy },
-  stamp: { position: 'absolute', top: spacing.lg, paddingHorizontal: 10, paddingVertical: 4, borderWidth: 3, borderRadius: 8 },
+  stamp: { position: 'absolute', top: spacing.lg, backgroundColor: 'rgba(255, 255, 255, 0.85)', paddingHorizontal: 10, paddingVertical: 4, borderWidth: 3, borderRadius: 8 },
   acceptStamp: { left: spacing.lg, borderColor: colors.acceptDark, transform: [{ rotate: '-12deg' }] },
   rejectStamp: { right: spacing.lg, borderColor: colors.reject, transform: [{ rotate: '12deg' }] },
   stampText: { fontFamily: fonts.bold, fontSize: 20, letterSpacing: 2 },
-  body: { padding: 20, gap: 6 },
+  body: { padding: 20, gap: 8 },
   eyebrow: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 1.6, color: colors.sky },
   title: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 36, color: colors.white },
   details: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 23, color: colors.sky },

@@ -2,7 +2,7 @@
 // Pretend players ("bots") join your rooms and vote, so you can test the whole flow alone.
 // Room code DEMO joins a practice room whose host is a bot, to test the guest side.
 import { ApiError } from '../client';
-import type { Room, RoomsApi, RoomSummary } from '../types';
+import type { OptionPlace, Room, RoomsApi, RoomSummary } from '../types';
 import { requirePlayer } from './auth';
 import { currentSession, db, delay, newId, ready, save, type MockRoom } from './db';
 
@@ -12,10 +12,10 @@ const DEMO_CODE = 'DEMO';
 // What the mock "planning assistant" suggests, in rotation.
 const IDEA_SETS: [title: string, details: string][][] = [
   [
-    ['The Classic Burger', 'Smash burgers, crispy fries and milkshakes. About $15 a person, 10 minutes away. Open until 11 pm.'],
-    ['Margherita Pizza Co.', 'Wood-fired pizzas to share and a big patio. About $18 a person, 15 minutes away.'],
-    ['Taco Truck Night', 'Street tacos and horchata at the food truck park. About $10 a person, 5 minutes away.'],
-    ['Sushi Bar', 'Rolls, ramen and a long counter for groups. About $25 a person, 20 minutes away.'],
+    ['The Classic Burger', 'Smash burgers, crispy fries and milkshakes. Open until 11 pm.'],
+    ['Margherita Pizza Co.', 'Wood-fired pizzas to share and a big patio.'],
+    ['Taco Truck Night', 'Street tacos and horchata at the food truck park.'],
+    ['Sushi Bar', 'Rolls, ramen and a long counter for groups.'],
   ],
   [
     ['Picnic & lawn games', 'Bring food to the park, with frisbee and cornhole. Free, about 2–3 hours.'],
@@ -30,6 +30,24 @@ const IDEA_SETS: [title: string, details: string][][] = [
     ['Movie night', 'Pick a film at the theater downtown. About $12 a person.'],
   ],
 ];
+
+// Demo place data (fictional places around Champaign-Urbana), so prices and distances show offline.
+// No photos: real ones come from Google Maps through the real backend.
+function demoPlace(name: string, price: string, rating: number, latitude: number, longitude: number): OptionPlace {
+  return {
+    name, address: 'Champaign, IL (demo)', description: null, descriptionIsAiGenerated: false, reviewSummary: null,
+    photoUrl: null, photoAuthor: null, location: { latitude, longitude }, price, rating, mapsUrl: null,
+  };
+}
+const DEMO_PLACES: Record<string, OptionPlace> = {
+  'The Classic Burger': demoPlace('The Classic Burger', '$10–20', 4.5, 40.1164, -88.2434),
+  'Margherita Pizza Co.': demoPlace('Margherita Pizza Co.', '$10–20', 4.3, 40.1105, -88.2272),
+  'Taco Truck Night': demoPlace('Taco Truck Night', '$', 4.7, 40.1020, -88.2290),
+  'Sushi Bar': demoPlace('Sushi Bar', '$20–30', 4.4, 40.1137, -88.2093),
+  'Board game café': demoPlace('Board game café', '$', 4.8, 40.1150, -88.2410),
+  'Bowling': demoPlace('Bowling', '$$', 4.1, 40.1385, -88.2585),
+  'Escape room': demoPlace('Escape room', '$20–30', 4.6, 40.1170, -88.2440),
+};
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -139,7 +157,7 @@ function suggest(room: MockRoom, asked: string) {
     text: asked,
     reply: `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`,
   });
-  room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details }));
+  room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details, place: DEMO_PLACES[title] ?? null }));
 }
 
 function publishDraft(room: MockRoom) {

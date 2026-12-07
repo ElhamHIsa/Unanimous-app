@@ -20,18 +20,49 @@ export type Place = {
   photoUrl: string | null;
   /** Photographer credit, which Google requires to be shown next to the photo. */
   photoAuthor: { name: string; profileUrl: string } | null;
+  /** Where the place is, so each phone can work out its own distance to it. */
+  location: { latitude: number; longitude: number } | null;
+  /** Display-ready price, e.g. "$10–20" (from priceRange) or "$$" (from priceLevel), or null. */
+  price: string | null;
+  /** Google rating out of 5, or null. */
+  rating: number | null;
+  /** Link that opens the place in Google Maps, or null. */
+  mapsUrl: string | null;
 };
+
+/** Optional point to search around, e.g. the host's phone location. */
+export type Near = { latitude: number; longitude: number };
 
 const TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
 const PLACES_BASE_URL = "https://places.googleapis.com/v1";
-const PHOTO_MAX_WIDTH_PX = 800;
+const PHOTO_MAX_WIDTH_PX = 1200; // shown big on the swipe card
+const NEAR_RADIUS_M = 15_000; // how far around `near` to prefer results (Google allows up to 50 km)
 
 // Fields to return for each place (required by the API).
 // editorialSummary is missing for some places; generativeSummary is the fallback.
-const FIELD_MASK = "places.displayName,places.formattedAddress,places.photos,places.editorialSummary,places.generativeSummary,places.reviewSummary";
+// Billing: a request is charged at the highest tier of any field here. The summaries are already the
+// top tier ("Enterprise + Atmosphere"), so location, price, rating and the Maps link add no cost.
+const FIELD_MASK = [
+  "places.displayName",
+  "places.formattedAddress",
+  "places.photos",
+  "places.editorialSummary",
+  "places.generativeSummary",
+  "places.reviewSummary",
+  "places.location",
+  "places.priceLevel",
+  "places.priceRange",
+  "places.rating",
+  "places.googleMapsUri",
+].join(",");
 
-// Load backend/.env (Node built-in, no dotenv needed).
-process.loadEnvFile(new URL("../../../.env", import.meta.url));
+// Load backend/.env if there is one (Node built-in, no dotenv needed). Optional: on Render and in
+// tests the variables come from the environment instead, and a missing file must not crash the server.
+try {
+  process.loadEnvFile(new URL("../../../.env", import.meta.url));
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
 
 // The parts of Google's response that we read.
 type GooglePlace = {
@@ -41,6 +72,21 @@ type GooglePlace = {
   generativeSummary?: { overview?: { text: string } };
   reviewSummary?: { text?: { text: string } };
   photos?: { name: string; authorAttributions?: { displayName: string; uri: string }[] }[];
+  location?: { latitude: number; longitude: number };
+  priceLevel?: string;
+  priceRange?: { startPrice?: Money; endPrice?: Money };
+  rating?: number;
+  googleMapsUri?: string;
+};
+
+type Money = { currencyCode?: string; units?: string };
+
+const PRICE_LEVELS: Record<string, string> = {
+  PRICE_LEVEL_FREE: "Free",
+  PRICE_LEVEL_INEXPENSIVE: "$",
+  PRICE_LEVEL_MODERATE: "$$",
+  PRICE_LEVEL_EXPENSIVE: "$$$",
+  PRICE_LEVEL_VERY_EXPENSIVE: "$$$$",
 };
 
 function getApiKey(): string {
@@ -52,8 +98,9 @@ function getApiKey(): string {
 /**
  * Returns the top places matching a free-text query, e.g. "pizza place in manhattan".
  * pageSize: max number of places to return (1-20).
+ * near: prefer places around this point (ignored by Google when the query names a place, e.g. "in manhattan").
  */
-export async function searchPlaces(textQuery: string, pageSize = 8): Promise<Place[]> {
+export async function searchPlaces(textQuery: string, pageSize = 8, near?: Near): Promise<Place[]> {
   const response = await fetch(TEXT_SEARCH_URL, {
     method: "POST",
     headers: {
@@ -61,7 +108,11 @@ export async function searchPlaces(textQuery: string, pageSize = 8): Promise<Pla
       "X-Goog-Api-Key": getApiKey(),
       "X-Goog-FieldMask": FIELD_MASK,
     },
-    body: JSON.stringify({ textQuery, pageSize }),
+    body: JSON.stringify({
+      textQuery,
+      pageSize,
+      ...(near && { locationBias: { circle: { center: near, radius: NEAR_RADIUS_M } } }),
+    }),
   });
 
   if (!response.ok) {
@@ -87,7 +138,22 @@ async function toPlace(place: GooglePlace): Promise<Place> {
     reviewSummary: place.reviewSummary?.text?.text ?? null,
     photoUrl: photo ? await getPhotoUrl(photo.name) : null,
     photoAuthor: author ? { name: author.displayName, profileUrl: author.uri } : null,
+    location: place.location ?? null,
+    price: formatPrice(place),
+    rating: typeof place.rating === "number" ? place.rating : null,
+    mapsUrl: place.googleMapsUri ?? null,
   };
+}
+
+// "$10–20" when Google has a price range, otherwise "$"–"$$$$" from the price level.
+function formatPrice(place: GooglePlace): string | null {
+  const start = place.priceRange?.startPrice;
+  const end = place.priceRange?.endPrice;
+  if (start?.units) {
+    const symbol = start.currencyCode === "USD" || !start.currencyCode ? "$" : `${start.currencyCode} `;
+    return end?.units ? `${symbol}${start.units}–${end.units}` : `${symbol}${start.units}+`;
+  }
+  return (place.priceLevel && PRICE_LEVELS[place.priceLevel]) || null;
 }
 
 // Turns a photo reference into a public image URL. The URL does not contain the API key,

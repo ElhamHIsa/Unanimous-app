@@ -6,6 +6,7 @@
   "engines": { "node": "24.x" },
   "scripts": {
     "start": "node src/server.ts",
+    "dev": "node scripts/dev.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.js"
   },

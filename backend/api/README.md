@@ -16,6 +16,8 @@ export BETTER_AUTH_SECRET="$(openssl rand -base64 32)"
 npm start
 ```
 
+**Expo Go on a phone:** set `BETTER_AUTH_URL` to your computer's LAN address (e.g. `http://192.168.1.20:3000`, the same value as the app's `EXPO_PUBLIC_API_URL`) and also export `DEV_TRUSTED_ORIGINS='exp://192.168.1.20:8081'` (the `exp://` address Expo prints). Without it, login fails with "Invalid origin": Expo Go reports its own `exp://` origin instead of `unanimous://`. It accepts only exact `exp://` origins and is ignored when `NODE_ENV=production`.
+
 `BETTER_AUTH_URL` is the public origin (scheme, host, and optional port), not the `/api/auth` path. Match it to the listener (`PORT` defaults to `3000`) or public proxy. For a remote Render database accessed from your laptop, use its external database URL and set `PGSSLMODE=verify-full` to verify the server's identity.
 
 Start with an **empty schema** in the dedicated demo database. On startup the API applies its baseline idempotently: Better Auth tables, the auth-user-to-player mapping, and room state. Restarting with the same database and secret preserves sessions and rooms. There is no separate migration command, destructive reset, legacy `guests` table migration, or token conversion.

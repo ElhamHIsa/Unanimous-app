@@ -7,7 +7,9 @@ import type { RoomOption } from '@/api/types';
 import BackButton from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { CenteredMessage } from '@/components/CenteredMessage';
+import { LocationPrompt } from '@/components/LocationPrompt';
 import { OptionDetailsSheet } from '@/components/OptionDetails';
+import { PlaceFacts, PlacePhoto } from '@/components/PlaceInfo';
 import Screen from '@/components/Screen';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/useResponsive';
@@ -41,6 +43,12 @@ export default function OptionsScreen() {
         {room.options.length} ideas from your host. Swipe right if you’d go, left if you wouldn’t. {modeRule(room)}
       </Text>
 
+      {room.options.some((option) => option.place?.location) && (
+        <View style={styles.location}>
+          <LocationPrompt reason="to show how far away each place is" />
+        </View>
+      )}
+
       <View style={[styles.grid, isDesktop && styles.gridWide]}>
         {room.options.map((option, index) => {
           const vote = voteFor(room, option.id);
@@ -52,12 +60,14 @@ export default function OptionsScreen() {
               onPress={() => setDetailsFor(option)}
               style={({ pressed }) => [styles.card, isDesktop && styles.cardWide, pressed && styles.pressed]}
             >
+              {option.place && <PlacePhoto place={option.place} height={140} style={styles.cardPhoto} />}
               <View style={styles.cardHeader}>
                 <View style={styles.number}>
                   <Text style={styles.numberText}>{String(index + 1).padStart(2, '0')}</Text>
                 </View>
                 <Text style={styles.cardTitle}>{option.title}</Text>
               </View>
+              <PlaceFacts place={option.place} />
               <Text style={styles.cardDetails} numberOfLines={2}>
                 {option.details}
               </Text>
@@ -106,7 +116,9 @@ const styles = StyleSheet.create({
 
   grid: { marginTop: spacing.xl, gap: spacing.md },
   gridWide: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
-  card: { gap: spacing.sm, padding: spacing.lg, borderRadius: 16, backgroundColor: colors.white },
+  card: { gap: spacing.sm, padding: spacing.lg, borderRadius: 16, backgroundColor: colors.white, overflow: 'hidden' },
+  cardPhoto: { marginTop: -spacing.lg, marginHorizontal: -spacing.lg, marginBottom: spacing.xs },
+  location: { marginTop: spacing.xl },
   cardWide: { flexBasis: '48%', flexGrow: 1 },
   pressed: { opacity: 0.85 },
   cardHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },

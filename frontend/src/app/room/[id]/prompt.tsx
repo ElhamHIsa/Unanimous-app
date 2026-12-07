@@ -10,8 +10,11 @@ import BackButton from '@/components/BackButton';
 import { CenteredMessage } from '@/components/CenteredMessage';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FormError } from '@/components/FormError';
+import { LocationPrompt } from '@/components/LocationPrompt';
+import { PlaceFacts, PlacePhoto } from '@/components/PlaceInfo';
 import Screen from '@/components/Screen';
 import { colors, fonts, spacing } from '@/constants/theme';
+import { useDeviceLocation } from '@/hooks/useDeviceLocation';
 import { formatCode, useRoom } from '@/room/RoomProvider';
 
 const STARTERS = ['Dinner for 6, under $20 each', 'Something outdoors this Saturday', 'Indoors and a little adventurous'];
@@ -19,6 +22,7 @@ const FOLLOW_UPS = ['Make it cheaper', 'Somewhere closer', 'Make it an indoor ev
 
 export default function PromptScreen() {
   const { room, isHost, run } = useRoom();
+  const { coords } = useDeviceLocation(); // centers the place search on the host, if shared
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [text, setText] = useState('');
   const [pending, setPending] = useState<string | null>(null); // the prompt being answered
@@ -41,7 +45,7 @@ export default function PromptScreen() {
     setText('');
     setError(null);
     try {
-      await run((id) => roomsApi.prompt(id, prompt));
+      await run((id) => roomsApi.prompt(id, prompt, coords ?? undefined));
     } catch (e) {
       setError(errorMessage(e));
       setText(prompt); // give the text back so it isn't lost
@@ -103,6 +107,8 @@ export default function PromptScreen() {
           </View>
           <PresencePill roster={room.roster} />
         </View>
+
+        <LocationPrompt reason="to suggest places near you" />
 
         {room.retrySummary && (
           <View style={styles.retry}>
@@ -239,12 +245,14 @@ function AssistantTyping() {
 function OptionCard({ option, index }: { option: RoomOption; index: number }) {
   return (
     <View style={styles.option}>
+      {option.place && <PlacePhoto place={option.place} height={120} style={styles.optionPhoto} />}
       <View style={styles.optionHeader}>
         <View style={styles.optionNumber}>
           <Text style={styles.optionNumberText}>{String(index + 1).padStart(2, '0')}</Text>
         </View>
         <Text style={styles.optionTitle}>{option.title}</Text>
       </View>
+      <PlaceFacts place={option.place} />
       <Text style={styles.optionDetails}>{option.details}</Text>
     </View>
   );
@@ -356,7 +364,9 @@ const styles = StyleSheet.create({
     borderColor: colors.sky,
     borderRadius: 16,
     backgroundColor: colors.white,
+    overflow: 'hidden',
   },
+  optionPhoto: { marginTop: -14, marginHorizontal: -14, marginBottom: spacing.xs },
   optionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   optionNumber: {
     height: 26,

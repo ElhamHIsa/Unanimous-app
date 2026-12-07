@@ -45,10 +45,31 @@ export interface RosterMember {
   role: 'host' | 'guest';
 }
 
+export interface LatLng {
+  latitude: number;
+  longitude: number;
+}
+
+// The real place behind an option, from Google Maps (backend/api/src/services/ai_retrieval_service.ts).
+export interface OptionPlace {
+  name: string;
+  address: string;
+  description: string | null;
+  descriptionIsAiGenerated: boolean; // Google requires "Summarized with Gemini" next to it when true
+  reviewSummary: string | null; // always Gemini-written
+  photoUrl: string | null;
+  photoAuthor: { name: string; profileUrl: string } | null; // Google requires this credit next to the photo
+  location: LatLng | null; // each phone works out its own distance from this
+  price: string | null; // display-ready, e.g. "$10–20" or "$$"
+  rating: number | null; // out of 5
+  mapsUrl: string | null;
+}
+
 export interface RoomOption {
   id: string;
   title: string;
   details: string;
+  place?: OptionPlace | null; // missing for ideas that aren't at a place (e.g. movie night at home)
 }
 
 export interface PromptTurn {
@@ -97,7 +118,8 @@ export interface RoomsApi {
   get(roomId: string): Promise<Room>;
   listMine?(): Promise<RoomSummary[]>;
   start(roomId: string): Promise<Room>;
-  prompt(roomId: string, text: string): Promise<Room>;
+  // near: the host's location, if shared, so suggestions are nearby. Not stored by the server.
+  prompt(roomId: string, text: string, near?: LatLng): Promise<Room>;
   publish(roomId: string): Promise<Room>;
   vote(roomId: string, optionId: string, input: { accepted: boolean; reason?: string }): Promise<Room>;
   cancel(roomId: string): Promise<Room>;

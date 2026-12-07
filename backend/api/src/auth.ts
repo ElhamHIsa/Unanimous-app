@@ -18,12 +18,22 @@ if (!["http:", "https:"].includes(url.protocol) || (process.env.NODE_ENV === "pr
 }
 export const webOrigin = url.origin;
 
+// Local development only: Expo Go reports its own address (e.g. exp://192.168.1.20:8081), not
+// unanimous://. List exact origins, comma-separated, in DEV_TRUSTED_ORIGINS. Never used in production.
+const devOrigins =
+	process.env.NODE_ENV === "production"
+		? []
+		: (process.env.DEV_TRUSTED_ORIGINS ?? "")
+				.split(",")
+				.map((origin) => origin.trim())
+				.filter((origin) => origin.startsWith("exp://"));
+
 export const auth = betterAuth({
 	baseURL: webOrigin,
 	secret,
 	database: db,
 	emailAndPassword: { enabled: true },
-	trustedOrigins: [webOrigin, "unanimous://"],
+	trustedOrigins: [webOrigin, "unanimous://", ...devOrigins],
 	plugins: [
 		expo(),
 		anonymous(),

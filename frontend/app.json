@@ -26,7 +26,13 @@
       "expo-secure-store",
       "expo-font",
       "expo-splash-screen",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Unanimous uses your location to find places near you and show how far away each option is."
+        }
+      ]
     ],
     "scheme": "unanimous",
     "experiments": {

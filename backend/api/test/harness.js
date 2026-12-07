@@ -63,6 +63,10 @@ export async function setup(t) {
 				PGSSLMODE: "disable",
 				BETTER_AUTH_URL: base,
 				BETTER_AUTH_SECRET: secret,
+				// Never call paid AI / Maps APIs from tests (blank values win over backend/.env).
+				CLOUDFLARE_API_TOKEN: "",
+				GEMMA_API_KEY: "",
+				GOOGLE_MAPS_API_KEY: "",
 			},
 			stdio: ["ignore", "pipe", "inherit"],
 		});

@@ -1,9 +1,10 @@
 // Everything about one option (Figma "Option - Scrollable Details Overlay").
 // <OptionDetails> is the content; <OptionDetailsSheet> shows it as a sheet that slides up from the bottom.
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RoomOption } from '@/api/types';
 import { Button } from '@/components/Button';
+import { PlaceFacts, PlacePhoto } from '@/components/PlaceInfo';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 
@@ -14,12 +15,28 @@ interface OptionDetailsProps {
 }
 
 export function OptionDetails({ option, rule, status }: OptionDetailsProps) {
+  const place = option.place;
   return (
     <View>
+      {place && <PlacePhoto place={place} height={220} linkCredit style={styles.photo} />}
       <Text style={styles.eyebrow}>MORE DETAILS</Text>
       <Text accessibilityRole="header" style={styles.title}>
         {option.title}
       </Text>
+      {place && (
+        <View style={styles.placeInfo}>
+          <PlaceFacts place={place} />
+          {!!place.address && <Text style={styles.address}>{place.address}</Text>}
+          {place.mapsUrl && (
+            <Button
+              title="Open in Google Maps"
+              size="regular"
+              color="white"
+              onPress={() => Linking.openURL(place.mapsUrl!)}
+            />
+          )}
+        </View>
+      )}
       {status && (
         <View style={[styles.status, status === 'accepted' ? styles.statusAccepted : styles.statusRejected]}>
           <Text style={[styles.statusText, { color: status === 'accepted' ? colors.acceptDark : colors.errorText }]}>
@@ -31,6 +48,23 @@ export function OptionDetails({ option, rule, status }: OptionDetailsProps) {
       <View style={styles.divider} />
       <Text style={styles.section}>About this option</Text>
       <Text style={styles.body}>{option.details}</Text>
+
+      {place?.description && (
+        <>
+          <View style={styles.divider} />
+          <Text style={styles.section}>About {place.name}</Text>
+          <Text style={styles.body}>{place.description}</Text>
+          {place.descriptionIsAiGenerated && <Text style={styles.source}>Summarized with Gemini</Text>}
+        </>
+      )}
+      {place?.reviewSummary && (
+        <>
+          <View style={styles.divider} />
+          <Text style={styles.section}>What people say</Text>
+          <Text style={styles.body}>{place.reviewSummary}</Text>
+          <Text style={styles.source}>Summarized with Gemini</Text>
+        </>
+      )}
 
       <View style={styles.divider} />
       <Text style={styles.section}>How this room decides</Text>
@@ -84,6 +118,10 @@ export function OptionDetailsSheet({ visible, option, rule, status, onClose }: O
 }
 
 const styles = StyleSheet.create({
+  photo: { marginBottom: spacing.lg, borderRadius: 16 },
+  placeInfo: { gap: spacing.md, marginTop: spacing.md },
+  address: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: colors.navy },
+  source: { marginTop: spacing.xs, fontFamily: fonts.regular, fontSize: 12, color: colors.navyMuted },
   eyebrow: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1.2, color: colors.navy },
   title: { marginTop: spacing.xs, fontFamily: fonts.bold, fontSize: 28, lineHeight: 36, color: colors.navy },
   status: { alignSelf: 'flex-start', marginTop: spacing.md, paddingHorizontal: spacing.md, paddingVertical: 6, borderRadius: 14 },
