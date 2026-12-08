@@ -16,8 +16,8 @@ export const TEAM: TeamMember[] = [
   },
   {
     name: 'Roberto Pena',
-    role: 'Principal Cloud Infrastructure Strategist',
-    blurb: 'Building the digital foundations for tomorrow\'s big ideas.',
+    role: 'Frontend/UI Designer',
+    blurb: 'Designed and implemented the frontend of the app in Figma, TypeScript, and React Native.',
   },
   {
     name: 'Miles Plurad',
