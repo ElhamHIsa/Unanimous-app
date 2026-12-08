@@ -40,33 +40,8 @@ export default function RoomsHomeScreen() {
 }
 
 function RoomsHome() {
-  const { user, handleApiError } = useSession();
+  const { user } = useSession();
   const { isDesktop, isSmallPhone } = useResponsive();
-  const [rooms, setRooms] = useState<RoomSummary[] | null>(null); // null = still loading
-  const [error, setError] = useState<string | null>(null);
-  const generation = useRef(0);
-
-  const load = useCallback(() => {
-    if (!roomsApi.listMine) return;
-    const request = ++generation.current;
-    setError(null);
-    roomsApi.listMine().then(
-      (list) => {
-        if (request !== generation.current) return;
-        setRooms(list);
-        setError(null);
-      },
-      (e) => {
-        if (request === generation.current) setError(handleApiError(e));
-      },
-    );
-  }, [handleApiError]);
-
-  // Reload every time this tab comes into view (e.g. coming back from a room).
-  useFocusEffect(useCallback(() => {
-    load();
-    return () => { generation.current++; };
-  }, [load]));
 
   const firstName = !user || user.isGuest ? 'there' : user.displayName.split(' ')[0];
 
@@ -111,31 +86,9 @@ function RoomsHome() {
   const recent = (
     <View style={isDesktop ? undefined : styles.recentSection}>
       <Text style={styles.sectionTitleLarge}>Recent rooms</Text>
-      {roomsApi.listMine && <Text style={styles.bodySmall}>Pick up where you left off.</Text>}
-
-      <View style={styles.list}>
-        {!roomsApi.listMine ? (
-          <Text style={styles.emptyText}>TODO: Recent rooms will appear here when the server supports room history.</Text>
-        ) : error ? (
-          <>
-            <FormError message={error} />
-            <Button
-              title="Try again"
-              size="regular"
-              color="white"
-              onPress={load}
-            />
-          </>
-        ) : rooms === null ? (
-          <ActivityIndicator color={colors.brown} style={styles.loading} accessibilityLabel="Loading your rooms" />
-        ) : rooms.length === 0 ? (
-          <View style={styles.empty}>
-            <Text style={styles.emptyText}>No rooms yet. Create one, or join with a code from a friend.</Text>
-          </View>
-        ) : (
-          rooms.map((room) => <RecentRoomRow key={room.id} room={room} />)
-        )}
-      </View>
+      {user && !user.isGuest ? <AccountHistory /> : (
+        <Text style={styles.bodySmall}>Create an account to see your recent rooms.</Text>
+      )}
     </View>
   );
 
@@ -159,6 +112,45 @@ function RoomsHome() {
   );
 }
 
+function AccountHistory() {
+  const { handleApiError } = useSession();
+  const [rooms, setRooms] = useState<RoomSummary[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const generation = useRef(0);
+  const load = useCallback(() => {
+    const request = ++generation.current;
+    setError(null);
+    roomsApi.listMine().then(
+      (list) => { if (request === generation.current) setRooms(list); },
+      (e) => { if (request === generation.current) setError(handleApiError(e)); },
+    );
+  }, [handleApiError]);
+  useFocusEffect(useCallback(() => {
+    load();
+    return () => { generation.current++; };
+  }, [load]));
+
+  return (
+    <>
+      <Text style={styles.bodySmall}>Resume an active room or see how past rooms ended.</Text>
+      <View style={styles.list}>
+        {error ? (
+          <>
+            <FormError message={error} />
+            <Button title="Try again" size="regular" color="white" onPress={load} />
+          </>
+        ) : rooms === null ? (
+          <ActivityIndicator color={colors.brown} style={styles.loading} accessibilityLabel="Loading your rooms" />
+        ) : rooms.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyText}>No rooms yet. Create one, or join with a code from a friend.</Text>
+          </View>
+        ) : rooms.map((room) => <RecentRoomRow key={room.id} room={room} />)}
+      </View>
+    </>
+  );
+}
+
 function RecentRoomRow({ room }: { room: RoomSummary }) {
   const title = room.winnerTitles.length ? room.winnerTitles.join(' · ') : `Room ${room.code}`;
   const details = [
@@ -167,20 +159,28 @@ function RecentRoomRow({ room }: { room: RoomSummary }) {
     lastActive(room.updatedAt),
   ].join(' · ');
 
+  const content = (
+    <>
+      <View style={styles.tile}>
+        <Text style={styles.tileText}>{room.code.slice(0, 2)}</Text>
+      </View>
+      <View style={styles.rowText}>
+        <Text style={styles.rowTitle} numberOfLines={1}>
+          {title}
+        </Text>
+        <Text style={styles.rowDetails} numberOfLines={1}>
+          {details}
+        </Text>
+      </View>
+    </>
+  );
+  if (room.phase === 'completed' || room.phase === 'cancelled') {
+    return <View style={styles.row}>{content}</View>;
+  }
   return (
     <Link href={{ pathname: '/room/[id]', params: { id: room.id } }} asChild>
-      <Tappable accessibilityRole="button" accessibilityLabel={`${title}. ${details}`} style={styles.row}>
-        <View style={styles.tile}>
-          <Text style={styles.tileText}>{room.code.slice(0, 2)}</Text>
-        </View>
-        <View style={styles.rowText}>
-          <Text style={styles.rowTitle} numberOfLines={1}>
-            {title}
-          </Text>
-          <Text style={styles.rowDetails} numberOfLines={1}>
-            {details}
-          </Text>
-        </View>
+      <Tappable accessibilityRole="link" accessibilityLabel={`Resume room: ${title}. ${details}`} style={styles.row}>
+        {content}
         <Text style={styles.chevron}>›</Text>
       </Tappable>
     </Link>

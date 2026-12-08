@@ -54,6 +54,7 @@ test('guest signup preserves the voting seat, history and votes across a browser
   const guest = await auth.restore();
   assert.notEqual(guest.user.id, guest.playerId);
   const room = await rooms.create({ displayName: 'Host', decisionMode: 'majority' });
+  await assert.rejects(rooms.listMine(), { status: 403 });
   let changes = 0;
   const cleanup = rooms.subscribe(room.id, () => changes++, assert.fail);
   bots.shift()();
@@ -124,6 +125,8 @@ test('native demo sessions and rooms disappear on process restart', async t => {
   const restarted = await boot();
   assert.equal(await restarted.auth.restore(), null);
   await restarted.auth.continueAsGuest();
+  await assert.rejects(restarted.rooms.listMine(), { status: 403 });
+  await restarted.auth.signUp(credentials);
   assert.deepEqual(await restarted.rooms.listMine(), []);
 });
 

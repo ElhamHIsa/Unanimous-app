@@ -8,9 +8,10 @@ function activeUser() {
   return session && db.users.find(u => u.id === session.userId);
 }
 
-export function requirePlayer() {
+export function requirePlayer(registeredOnly = false) {
   const user = activeUser();
   if (!user) throw new ApiError(401, 'Your session expired. Please log in again.');
+  if (registeredOnly && user.isGuest) throw new ApiError(403, 'An account is required to view recent rooms.');
   return user.playerId;
 }
 

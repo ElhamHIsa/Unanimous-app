@@ -285,10 +285,10 @@ function joinDemoRoom(playerId: string, name: string) {
 
 // ---- host actions ---------------------------------------------------------
 
-async function actingPlayer(ms = 400) {
+async function actingPlayer(ms = 400, registeredOnly = false) {
   await ready();
   const sessionId = currentSession()?.sessionId;
-  const playerId = requirePlayer();
+  const playerId = requirePlayer(registeredOnly);
   await delay(ms);
   await ready();
   if (currentSession()?.sessionId !== sessionId) throw new ApiError(409, 'Your demo session changed. Try again.');
@@ -301,6 +301,7 @@ async function hostAction(roomId: string, action: 'start' | 'prompt' | 'publish'
   if (seat(room, playerId).role !== 'host') throw new ApiError(403, 'Host only');
 
   if (action === 'cancel' && room.phase !== 'completed') {
+    if (room.phase === 'cancelled') return snapshot(room, playerId);
     room.phase = 'cancelled';
   } else if (action === 'start' && room.phase === 'lobby') {
     room.phase = 'prompting';
@@ -355,7 +356,7 @@ export const mockRooms = {
   },
 
   async listMine(): Promise<RoomSummary[]> {
-    const playerId = await actingPlayer();
+    const playerId = await actingPlayer(400, true);
     return db.rooms
       .filter((r) => r.members.some((m) => m.userId === playerId))
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id))

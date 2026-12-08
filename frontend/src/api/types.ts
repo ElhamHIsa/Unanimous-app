@@ -116,7 +116,7 @@ export interface RoomsApi {
   create(input: { displayName: string; decisionMode: DecisionMode }): Promise<Room>;
   join(input: { code: string; displayName: string }): Promise<Room>;
   get(roomId: string): Promise<Room>;
-  listMine?(): Promise<RoomSummary[]>;
+  listMine(): Promise<RoomSummary[]>;
   start(roomId: string): Promise<Room>;
   // near: the host's location, if shared, so suggestions are nearby. Not stored by the server.
   prompt(roomId: string, text: string, near?: LatLng): Promise<Room>;

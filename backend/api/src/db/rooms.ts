@@ -21,6 +21,30 @@ export async function findRoom(id: string): Promise<Room> {
 	return rows[0].state;
 }
 
+type RoomSummary = Pick<Room, "id" | "code" | "decisionMode" | "phase"> & {
+	role: Room["roster"][number]["role"];
+	memberCount: number;
+	winnerTitles: string[];
+	updatedAt: Date;
+};
+
+export async function listPlayerRooms(playerId: string) {
+	const { rows } = await db.query<RoomSummary>(`
+		SELECT id, code, state->>'decisionMode' AS "decisionMode", state->>'phase' AS phase,
+			(SELECT seat->>'role' FROM jsonb_array_elements(state->'roster') seat
+			 WHERE seat->>'id' = $2) AS role,
+			jsonb_array_length(state->'roster') AS "memberCount",
+			ARRAY(SELECT opt->>'title' FROM jsonb_array_elements(state->'options')
+				WITH ORDINALITY AS options(opt, pos)
+				WHERE (state->'winners') ? (opt->>'id') ORDER BY pos) AS "winnerTitles",
+			updated_at AS "updatedAt"
+		FROM rooms
+		WHERE (state->'roster') @> $1::jsonb
+		ORDER BY updated_at DESC, id ASC
+	`, [JSON.stringify([{ id: playerId }]), playerId]);
+	return rows;
+}
+
 export async function updateRoom(
 	key: "code" | "id",
 	value: string,
@@ -38,7 +62,8 @@ export async function updateRoom(
 
 		const room = rows[0].state;
 		change(room);
-		await client.query("UPDATE rooms SET state = $1 WHERE id = $2", [
+		await client.query(`UPDATE rooms SET state = $1::jsonb, updated_at = statement_timestamp()
+			WHERE id = $2 AND state IS DISTINCT FROM $1::jsonb`, [
 			room,
 			room.id,
 		]);

@@ -48,6 +48,52 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 	await start();
 	await api("GET", "/healthz");
 
+	await t.test("recent rooms use the account's seat, actual activity and stable ordering", async () => {
+		const host = await guest(), member = new Map(), outsider = new Map();
+		await signup(member, "history-member");
+		await signup(outsider, "history-outsider");
+		const mine = (jar, status = 200) => api("GET", "/rooms/mine", jar, undefined, status);
+		await mine(null, 401);
+		const a = await createRoom(host), b = await createRoom(host);
+		await join(a, member);
+		await mine(host, 403);
+		await signup(host, "history-host");
+		const instant = "2024-01-02T03:04:05.000Z";
+		await db.query("UPDATE rooms SET updated_at = $1 WHERE id = ANY($2::uuid[])", [instant, [a.id, b.id]]);
+		assert.deepEqual((await mine(host)).map(r => r.id), [a.id, b.id].sort());
+		assert.deepEqual(await mine(member), [{
+			id: a.id, code: a.code, phase: "lobby", decisionMode: "majority",
+			role: "guest", memberCount: 2, winnerTitles: [], updatedAt: instant,
+		}]);
+		assert.deepEqual(await mine(outsider), []);
+		await createRoom(outsider);
+		await join(a, member);
+		await api("GET", `/rooms/${a.id}`, host);
+		await api("POST", `/rooms/${a.id}/start`, member, undefined, 403);
+		assert.equal((await mine(member))[0].updatedAt, instant);
+		await join(b, member);
+		assert.deepEqual((await mine(host)).map(r => r.id), [b.id, a.id]);
+		assert.notEqual((await mine(host))[0].updatedAt, instant);
+		await api("POST", `/rooms/${a.id}/start`, host);
+		await api("POST", `/rooms/${a.id}/prompt`, host, { text: "Save my draft" });
+		await logout(host);
+		await mine(host, 401);
+		await login(host, "history-host");
+		const [active] = await mine(host);
+		assert.equal(active.id, a.id);
+		assert.equal(active.role, "host");
+		assert.equal(active.phase, "prompting");
+		const resumed = await api("GET", `/rooms/${active.id}`, host);
+		assert.equal(resumed.draft.length, 3);
+		assert.equal(resumed.roster.length, 2);
+		assert.equal((await mine(host))[0].updatedAt, active.updatedAt);
+		await api("POST", `/rooms/${a.id}/cancel`, host);
+		const cancelled = (await mine(member))[0];
+		assert.equal(cancelled.phase, "cancelled");
+		await api("POST", `/rooms/${a.id}/cancel`, host);
+		assert.deepEqual((await mine(member))[0], cancelled);
+	});
+
 	await t.test("startup preserves room, player and cookie; never creates legacy guests", async () => {
 		const host = await guest();
 		const identity = await me(host);
@@ -81,6 +127,7 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 		assert.deepEqual(await me(anon), anonMe);
 		assert.deepEqual(await api("GET", path, anon), room);
 		await login(anon, "returning");
+		assert.deepEqual((await api("GET", "/rooms/mine", anon)).map(r => r.id), [accountRoom.id]);
 		assert.deepEqual(await me(anon), accountMe);
 		assert.deepEqual(await api("GET", `/rooms/${accountRoom.id}`, anon), accountRoom);
 		await api("GET", path, anon, undefined, 403);
@@ -165,6 +212,11 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 				assert.equal(privateField in voted, false);
 			}
 			player = await upgrade(player, `${mode}-player`, playerMe, voted);
+			const [history] = await api("GET", "/rooms/mine", player);
+			assert.equal(history.phase, "voting");
+			assert.equal(history.id, room.id);
+			await cast(player, 0, false);
+			assert.deepEqual(await api("GET", "/rooms/mine", player), [history]);
 			await api("POST", path + "/cancel", player, undefined, 403);
 			await Promise.all([
 				cast(host, 1, false), cast(host, 2, false),
@@ -174,6 +226,9 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 			if (mode === "majority") {
 				assert.equal(state.phase, "completed");
 				assert.deepEqual(state.winners, options.slice(0, 2).map((o) => o.id));
+				const [finished] = await api("GET", "/rooms/mine", player);
+				assert.equal(finished.phase, "completed");
+				assert.deepEqual(finished.winnerTitles, options.slice(0, 2).map(o => o.title));
 				assert.deepEqual((await get(host)).winners, state.winners);
 				await api("POST", path + "/cancel", host, undefined, 409);
 			} else {

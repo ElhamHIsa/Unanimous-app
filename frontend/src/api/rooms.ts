@@ -3,12 +3,13 @@ import { subscribeToRoomSocket } from '@/room/socket';
 import { ApiError, apiFetch } from './client';
 import { mockRooms } from './mock/rooms';
 import { openSessionSocket } from './session-client';
-import type { Room, RoomsApi } from './types';
+import type { Room, RoomsApi, RoomSummary } from './types';
 
 const roomPath = (id: string, action = '') => `/rooms/${encodeURIComponent(id)}${action && `/${action}`}`;
 const post = (path: string, body?: unknown) => apiFetch<Room>(path, { method: 'POST', body });
 
 const httpRooms: RoomsApi = {
+  listMine: () => apiFetch<RoomSummary[]>('/rooms/mine'),
   create: (input) => post('/rooms', input),
   join: (input) => post('/rooms/join', input),
   get: (id) => apiFetch<Room>(roomPath(id)),

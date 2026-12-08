@@ -41,6 +41,16 @@ Use the cookie from the successful auth response, not a token from its JSON body
 
 **401 Unauthorized** — missing, expired or revoked session.
 
+### `GET /rooms/mine` — recent rooms
+
+**Registered account · No body.** Returns all rooms the current player created or joined, in all phases, newest room activity first (room ID ascending for ties). Creating a room or changing its saved state advances activity; reads and repeated unchanged actions do not. Example:
+
+```json
+[{"id":"10000000-0000-4000-8000-000000000001","code":"A1B2C3D4","decisionMode":"majority","phase":"lobby","role":"host","memberCount":2,"winnerTitles":[],"updatedAt":"2026-01-01T12:00:00.000Z"}]
+```
+
+Returns `200 []` for no rooms, `401` without a valid session, or `403` for an anonymous session. The roster role `guest` means non-host, not anonymous. Signing up with the current guest session preserves that player's rooms; signing into an existing account does not merge them. To resume an active room, open it by ID with the account session: no join request or new seat is needed. Completed and cancelled rooms are history-only on Home.
+
 ## 3. `POST /rooms` — create a room
 
 **Session required.** The creator becomes host. `displayName` must be 1–50 characters after trimming; `decisionMode` is either `"majority"` or `"unanimous"`.

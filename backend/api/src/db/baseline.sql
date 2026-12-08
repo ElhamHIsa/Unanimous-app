@@ -30,3 +30,5 @@ CREATE TABLE IF NOT EXISTS players (
   user_id text NOT NULL UNIQUE REFERENCES "user"(id) ON DELETE CASCADE
 );
 CREATE TABLE IF NOT EXISTS rooms (id uuid PRIMARY KEY, code text NOT NULL UNIQUE, state jsonb NOT NULL);
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS updated_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP;
+CREATE INDEX IF NOT EXISTS rooms_roster_gin ON rooms USING gin ((state -> 'roster') jsonb_path_ops);

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { authenticate, checkOrigin } from "../auth.ts";
-import { findRoom, insertRoom, updateRoom } from "../db/rooms.ts";
+import { findRoom, insertRoom, listPlayerRooms, updateRoom } from "../db/rooms.ts";
 import {
 	assertCanPrompt,
 	cancelRoom,
@@ -43,7 +43,9 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 
 	router.use(async (req, res, next) => {
 		checkOrigin(req.headers.origin);
-		res.locals.playerId = (await authenticate(req.headers)).playerId;
+		const { playerId, isAnonymous } = await authenticate(req.headers);
+		res.locals.playerId = playerId;
+		res.locals.isAnonymous = isAnonymous;
 		next();
 	});
 
@@ -74,6 +76,11 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 			joinRoom(room, playerId, displayName),
 		);
 		res.json(snapshot(room, playerId));
+	});
+
+	router.get("/mine", async (_req, res) => {
+		if (res.locals.isAnonymous) throw new HttpError(403, "An account is required to view recent rooms.");
+		res.json(await listPlayerRooms(res.locals.playerId));
 	});
 
 	router.get("/:id", async (req, res) => {

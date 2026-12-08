@@ -80,5 +80,6 @@ export async function authenticate(headers: IncomingHttpHeaders) {
 		`INSERT INTO players (user_id) VALUES ($1)
 		 ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id`, [userId],
 	)).rows[0];
-	return { playerId: player.id, sessionId: identity.session.id, expiresAt: identity.session.expiresAt };
+	return { playerId: player.id, isAnonymous: identity.user.isAnonymous === true,
+		sessionId: identity.session.id, expiresAt: identity.session.expiresAt };
 }
