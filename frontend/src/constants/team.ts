@@ -10,25 +10,25 @@ export interface TeamMember {
 // TODO(team): confirm every name, role and blurb before the demo.
 export const TEAM: TeamMember[] = [
   {
-    name: 'FILL IN',
-    role: 'FILL IN',
-    blurb: 'FILL IN',
+    name: 'Elhman Isa',
+    role: 'Chief AI Innovation Architect',
+    blurb: 'Turning ambitious ideas into intelligent systems that actually work.',
   },
   {
-    name: 'FILL IN',
-    role: 'FILL IN',
-    blurb: 'FILL IN',
+    name: 'Roberto Pena',
+    role: 'Principal Cloud Infrastructure Strategist',
+    blurb: 'Building the digital foundations for tomorrow\'s big ideas.',
   },
   {
-    name: 'FILL IN',
-    role: 'FILL IN',
-    blurb: 'FILL IN',
+    name: 'Miles Plurad',
+    role: 'Senior Autonomous Systems Engineer',
+    blurb: 'Making machines smarter, workflows faster, and possibilities endless.',
   },
   {
-    name: 'FILL IN',
-    role: 'FILL IN',
-    blurb: 'FILL IN',
-  },
+    name: 'Felipe Balart',
+    role: 'Vice Senior Blockchain Manager',
+    blurb: 'I love creating cool solutions for everyday life',
+  }
 ];
 
 export const REPO_URL = 'https://github.com/ElhamHIsa/Unanimous-app';
