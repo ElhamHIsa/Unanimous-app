@@ -56,6 +56,8 @@ function useSessionState() {
     playerId: session?.playerId ?? null,
     logIn: lifecycle.logIn,
     signUp: lifecycle.signUp,
+    verifyEmail: lifecycle.verifyEmail,
+    resendVerification: lifecycle.resendVerification,
     continueAsGuest: lifecycle.continueAsGuest,
     signOut: lifecycle.signOut,
     revalidate: lifecycle.revalidate,

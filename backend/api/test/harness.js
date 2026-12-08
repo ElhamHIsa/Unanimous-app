@@ -33,6 +33,7 @@ export async function setup(t) {
 	const databaseUrl = `postgres://postgres:password@127.0.0.1:${dbPort}/postgres`;
 	const db = new pg.Pool({ connectionString: databaseUrl });
 	let proc;
+	const mail = new Map();
 	const sockets = new Set();
 	async function stop() {
 		if (proc && proc.exitCode === null && proc.signalCode === null) {
@@ -54,7 +55,7 @@ export async function setup(t) {
 	const base = `http://127.0.0.1:${port}`;
 	const secret = randomBytes(32).toString("base64");
 	async function start() {
-		proc = spawn(process.execPath, ["src/server.ts"], {
+		proc = spawn(process.execPath, ["--import", "./test/capture-mail.js", "src/server.ts"], {
 			env: {
 				...process.env,
 				NODE_ENV: "test",
@@ -63,12 +64,19 @@ export async function setup(t) {
 				PGSSLMODE: "disable",
 				BETTER_AUTH_URL: base,
 				BETTER_AUTH_SECRET: secret,
+				RESEND_API_KEY: "test-only",
+				RESEND_FROM_EMAIL: "sender@example.com",
 				// Never call paid AI / Maps APIs from tests (blank values win over backend/.env).
 				CLOUDFLARE_API_TOKEN: "",
 				GEMMA_API_KEY: "",
 				GOOGLE_MAPS_API_KEY: "",
 			},
-			stdio: ["ignore", "pipe", "inherit"],
+			stdio: ["ignore", "pipe", "inherit", "ipc"],
+		});
+		proc.on("message", ({ email, otp }) => {
+			const codes = mail.get(email) ?? [];
+			codes.push(otp);
+			mail.set(email, codes);
 		});
 		const lines = createInterface({ input: proc.stdout });
 		for await (const line of lines) {
@@ -114,7 +122,7 @@ export async function setup(t) {
 		ws.on("close", () => sockets.delete(ws));
 		return ws;
 	}
-	return { db, start, stop, base, api, socket };
+	return { db, start, stop, base, api, socket, mail };
 }
 
 function cookieHeader(jar) {

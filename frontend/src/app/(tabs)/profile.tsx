@@ -56,7 +56,7 @@ function Profile() {
             Create an account to keep access to your guest rooms and votes.
           </Text>
           <Button title="Create account" size="regular" onPress={() => router.push('/account/upgrade')} />
-          <Button title="Log in to another account" color="white" size="regular" onPress={() => router.push('/account/switch')} />
+          <Button title="Log in or finish verification" color="white" size="regular" onPress={() => router.push('/account/switch')} />
         </View>
       )}
 
@@ -69,7 +69,7 @@ function Profile() {
       </View>
       <Button title="Log out" size="regular" fullWidth loading={busy} onPress={user.isGuest ? () => setConfirming(true) : logout} style={styles.logout} />
       {user.isGuest && <ConfirmDialog visible={confirming} title="Log out as a guest?"
-        message="You may lose access to your guest rooms. Create an account first to keep them."
+        message="You may lose access to your guest rooms. To keep them, create an account, verify your email and log in here first."
         confirmLabel="Log out" busy={busy} onConfirm={logout} onCancel={() => setConfirming(false)} />}
     </Screen>
   );

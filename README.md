@@ -5,7 +5,7 @@ Group decisions, settled by swiping. The host prompts an AI planning assistant f
 ## App flow
 
 ### 1. Onboarding
-- **Welcome**: continue as a guest, sign up, or log in with email and password.
+- **Welcome**: continue as a guest, or create an account, enter the emailed verification code, then sign in with your password. Verification alone does not interrupt guest play. Configure Resend on the API using the [backend instructions](backend/api/README.md).
 - **Guest accounts**: signing up keeps your current seat and votes. Switching to an existing account or signing out can cost you access to your guest rooms.
 
 ### 2. Rooms

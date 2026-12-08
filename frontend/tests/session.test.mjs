@@ -46,20 +46,56 @@ test('invalid credentials and failed revocation leave the guest in place', async
   assert.deepEqual(session.snapshot(), { status: 'ready', session: guest });
 });
 
-test('new signup resolves the existing seat; switching resolves the other account without signing out', async () => {
-  let current = guest;
-  let announced = 0;
+test('signup, resumed login, resend and verification do not change signed-out or guest sessions', async () => {
+  const pending = { status: 'verificationPending', email: 'new@example.com' };
+  for (const original of [null, guest]) {
+    let active = original, verified = false, announced = 0, reads = 0;
+    const calls = [];
+    const session = createSessionLifecycle({
+      restore: async () => { reads++; return active; },
+      signUp: async () => pending,
+      resendVerification: async email => { calls.push(email); },
+      verifyEmail: async (email, otp) => { calls.push(email, otp); verified = true; },
+      logIn: async () => {
+        if (!verified) return pending;
+        active = account;
+        return { status: 'signedIn' };
+      },
+    }, () => announced++);
+    await session.revalidate();
+    assert.deepEqual(await session.signUp({}), pending);
+    assert.deepEqual(await session.logIn({}), pending);
+    await session.resendVerification(pending.email);
+    await session.verifyEmail(pending.email, '123456');
+    assert.deepEqual(calls, [pending.email, pending.email, '123456']);
+    assert.equal(session.snapshot().session, original);
+    assert.equal(announced, 0);
+    assert.equal(reads, 1);
+    assert.deepEqual(await session.logIn({}), { status: 'signedIn' });
+    assert.equal(session.snapshot().session, account);
+    assert.equal(announced, 1);
+  }
+});
+
+test('a guest-seat conflict keeps the guest until an explicit password retry', async () => {
+  const other = { ...account, playerId: 'another-seat' };
+  let active = guest, announced = 0;
   const session = createSessionLifecycle({
-    restore: async () => current,
-    signUp: async () => { current = account; },
-    logIn: async () => { current = { ...account, sessionId: 'switched', playerId: 'another-seat' }; },
+    restore: async () => active,
+    logIn: async (credentials, switchAccount) => {
+      if (!switchAccount) return { status: 'guestSeatConflict' };
+      assert.equal(credentials.password, 'supplied-again');
+      active = other;
+      return { status: 'signedIn' };
+    },
   }, () => announced++);
   await session.revalidate();
-  await session.signUp({});
-  assert.deepEqual(session.snapshot().session, account);
-  await session.logIn({});
-  assert.equal(session.snapshot().session.playerId, 'another-seat');
-  assert.equal(announced, 2);
+  assert.deepEqual(await session.logIn({}), { status: 'guestSeatConflict' });
+  assert.equal(session.snapshot().session, guest);
+  assert.equal(announced, 0);
+  await session.logIn({ password: 'supplied-again' }, true);
+  assert.equal(session.snapshot().session, other);
+  assert.equal(announced, 1);
 });
 
 test('a late restore cannot republish private state after revocation', async () => {
@@ -94,7 +130,7 @@ test('an account change arriving during post-login verification suppresses the o
   const obsolete = Promise.withResolvers();
   let first = true;
   const session = createSessionLifecycle({
-    logIn: async () => {},
+    logIn: async () => ({ status: 'signedIn' }),
     restore: async () => {
       if (!first) return account;
       first = false;

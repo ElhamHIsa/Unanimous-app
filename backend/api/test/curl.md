@@ -60,3 +60,5 @@ rm sam.cookies jo.cookies
 ```
 
 The final room snapshot should show `completed` and Picnic's ID as the only winner.
+
+**Smoke-test verification and a guest upgrade:** Before the sign-out commands above, note Sam's `/me` player ID. Using `api sam.cookies` for every request, POST to `/api/auth/sign-up/email` with `name`, a controlled inbox `email`, and a fresh `password`; `/me` should still show the guest. POST to `/api/auth/email-otp/verify-email` with that `email` and the six-digit `otp` from the message (as a string). Confirm `/api/auth/get-session` still identifies the guest. POST to `/api/auth/sign-in/email` with the email and password. `/me` must return the original player ID and `/rooms/mine` must include Sam's room. Don't save the password or code in shell history.

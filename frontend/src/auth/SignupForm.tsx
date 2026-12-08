@@ -1,9 +1,10 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { useSession } from '@/auth/SessionProvider';
+import { useAccountParams } from '@/auth/accountNavigation';
 import BackButton from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { FormError } from '@/components/FormError';
@@ -27,6 +28,7 @@ function validate({ displayName, email, password }: Fields): Errors {
 
 export default function SignupForm({ upgrading = false }: { upgrading?: boolean }) {
   const { signUp, user } = useSession();
+  const { roomId } = useAccountParams();
   const emailRef = useRef<TextFieldRef>(null);
   const passwordRef = useRef<TextFieldRef>(null);
 
@@ -50,11 +52,12 @@ export default function SignupForm({ upgrading = false }: { upgrading?: boolean 
 
     setBusy(true);
     try {
-      await signUp({
+      const pending = await signUp({
         displayName: fields.displayName.trim(),
         email: fields.email.trim(),
         password: fields.password,
       });
+      router.replace({ pathname: '/verify', params: { email: pending.email, roomId } });
     } catch (error) {
       setFormError(errorMessage(error));
     } finally {
@@ -70,7 +73,7 @@ export default function SignupForm({ upgrading = false }: { upgrading?: boolean 
       <Text accessibilityRole="header" style={styles.title}>
         Create Account
       </Text>
-      <Text style={styles.subtitle}>{upgrading ? 'Keep your current rooms and votes with an account.' : 'A fresh start is just a few details away.'}</Text>
+      <Text style={styles.subtitle}>{upgrading ? 'Verify your email, then log in from this guest session to keep your rooms and votes.' : 'We’ll send a code to verify your email before you log in.'}</Text>
       {USE_MOCK_API && <Text style={styles.subtitle}>Offline demo: use a made-up email and a password you don’t use elsewhere.</Text>}
 
       {formError && <FormError message={formError} tone="dark" />}
@@ -135,12 +138,12 @@ export default function SignupForm({ upgrading = false }: { upgrading?: boolean 
       />
       <Text style={styles.terms}>By creating an account, you agree to our Terms of Service and Privacy Policy.</Text>
 
-      {!upgrading && <View style={styles.switchRow}>
+      <View style={styles.switchRow}>
         <Text style={styles.switchText}>Already have an account?</Text>
-        <Link href="/login" replace style={styles.switchLink}>
+        <Link href={upgrading ? { pathname: '/account/switch', params: { roomId } } : '/login'} replace style={styles.switchLink}>
           Log in
         </Link>
-      </View>}
+      </View>
     </Screen>
   );
 }

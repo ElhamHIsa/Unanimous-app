@@ -1,10 +1,10 @@
 import { createAuthClient } from 'better-auth/react';
-import { anonymousClient } from 'better-auth/client/plugins';
+import { anonymousClient, emailOTPClient } from 'better-auth/client/plugins';
 import { API_URL } from '@/config';
 
 export const sessionClient = createAuthClient({
   baseURL: API_URL,
-  plugins: [anonymousClient()],
+  plugins: [anonymousClient(), emailOTPClient()],
 });
 
 export async function sessionRequest(): Promise<RequestInit> {

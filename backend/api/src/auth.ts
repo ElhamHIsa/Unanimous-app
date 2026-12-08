@@ -1,12 +1,12 @@
 import type { IncomingHttpHeaders } from "node:http";
-import { getCurrentAdapter } from "@better-auth/core/context";
 import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
-import { getSessionFromCtx } from "better-auth/api";
 import { fromNodeHeaders } from "better-auth/node";
 import { anonymous } from "better-auth/plugins";
 import { db } from "./db/database.ts";
 import { HttpError } from "./errors.ts";
+import { guestBindingHooks, guestClaims } from "./guest-claims.ts";
+import { emailVerificationOptions, verificationPlugin } from "./verification.ts";
 
 const baseURL = process.env.BETTER_AUTH_URL;
 const secret = process.env.BETTER_AUTH_SECRET;
@@ -32,36 +32,16 @@ export const auth = betterAuth({
 	baseURL: webOrigin,
 	secret,
 	database: db,
-	emailAndPassword: { enabled: true },
+	...emailVerificationOptions,
+	emailAndPassword: { enabled: true, requireEmailVerification: true },
 	trustedOrigins: [webOrigin, "unanimous://", ...devOrigins],
 	plugins: [
 		expo(),
-		anonymous(),
-		{
-			id: "room-players",
-			schema: {
-				players: { fields: { userId: { type: "string", fieldName: "user_id", unique: true } } },
-			},
-		},
+		anonymous({ disableDeleteAnonymousUser: true }),
+		verificationPlugin,
+		guestClaims,
 	],
-	databaseHooks: {
-		session: {
-			create: {
-				async before(session, ctx) {
-					if (ctx?.path !== "/sign-up/email") return;
-					const guest = await getSessionFromCtx(ctx, { disableRefresh: true });
-					if (!guest?.user.isAnonymous) return;
-					// onLinkAccount runs after commit. Move the seat inside the signup
-					// transaction so a failed transfer also rolls back the new account.
-					const adapter = await getCurrentAdapter(ctx.context.adapter);
-					await adapter.updateMany({
-						model: "players", where: [{ field: "userId", value: guest.user.id }],
-						update: { userId: session.userId },
-					});
-				},
-			},
-		},
-	},
+	databaseHooks: guestBindingHooks,
 });
 
 export function checkOrigin(origin: string | undefined) {
@@ -76,10 +56,26 @@ export async function authenticate(headers: IncomingHttpHeaders) {
 	if (!identity) throw new HttpError(401, "Session required");
 	const userId = identity.user.id;
 	const found = await db.query<{ id: string }>("SELECT id FROM players WHERE user_id = $1", [userId]);
-	const player = found.rows[0] ?? (await db.query<{ id: string }>(
-		`INSERT INTO players (user_id) VALUES ($1)
-		 ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id`, [userId],
-	)).rows[0];
+	const player = found.rows[0] ?? await allocatePlayer(userId);
 	return { playerId: player.id, isAnonymous: identity.user.isAnonymous === true,
 		sessionId: identity.session.id, expiresAt: identity.session.expiresAt };
+}
+
+async function allocatePlayer(userId: string) {
+	const client = await db.connect();
+	try {
+		await client.query("BEGIN");
+		const user = await client.query('SELECT id FROM "user" WHERE id = $1 FOR UPDATE', [userId]);
+		if (!user.rowCount) throw new HttpError(401, "Session required");
+		const result = await client.query<{ id: string }>(
+			`INSERT INTO players (user_id) VALUES ($1)
+			 ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id`, [userId]);
+		await client.query("COMMIT");
+		return result.rows[0];
+	} catch (error) {
+		await client.query("ROLLBACK");
+		throw error;
+	} finally {
+		client.release();
+	}
 }

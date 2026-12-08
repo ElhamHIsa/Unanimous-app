@@ -23,9 +23,9 @@ registerHooks({
 let boots = 0;
 async function boot() {
   const suffix = `?boot=${++boots}`;
-  const { mockAuth: auth } = await import('../src/api/mock/auth.ts' + suffix);
+  const { mockAuth: auth, demoInboxCode } = await import('../src/api/mock/auth.ts' + suffix);
   const { mockRooms: rooms } = await import('../src/api/mock/rooms.ts' + suffix);
-  return { auth, rooms };
+  return { auth, rooms, demoInboxCode };
 }
 
 function setup(t, platform = 'web') {
@@ -46,10 +46,16 @@ function setup(t, platform = 'web') {
 }
 
 const credentials = { email: 'demo@example.invalid', password: 'passphrase-for-this-test', displayName: 'Demo' };
+const pending = { status: 'verificationPending', email: credentials.email };
+async function createVerifiedAccount({ auth, demoInboxCode }) {
+  await auth.signUp(credentials);
+  await auth.verifyEmail(credentials.email, demoInboxCode(credentials.email));
+  await auth.logIn(credentials);
+}
 
 test('guest signup preserves the voting seat, history and votes across a browser restart', async t => {
   const { entries, bots } = setup(t);
-  const { auth, rooms } = await boot();
+  const { auth, rooms, demoInboxCode } = await boot();
   await auth.continueAsGuest();
   const guest = await auth.restore();
   assert.notEqual(guest.user.id, guest.playerId);
@@ -64,9 +70,23 @@ test('guest signup preserves the voting seat, history and votes across a browser
   await rooms.start(room.id);
   await rooms.prompt(room.id, 'Dinner?');
   const { options } = await rooms.publish(room.id);
+  assert.deepEqual(await auth.signUp(credentials), pending);
+  assert.deepEqual(await auth.restore(), guest);
+  assert.deepEqual(await auth.signUp(credentials), pending);
+  await assert.rejects(auth.signUp({ ...credentials, email: 'different@example.invalid' }), { code: 'GUEST_UPGRADE_PENDING' });
   await rooms.vote(room.id, options[0].id, { accepted: true });
   assert.equal(changes, 1);
-  await auth.signUp(credentials);
+  const original = demoInboxCode(credentials.email);
+  const resumed = await boot();
+  assert.deepEqual(await resumed.auth.logIn(credentials), pending);
+  await resumed.auth.resendVerification(credentials.email);
+  const latest = resumed.demoInboxCode(credentials.email);
+  assert.notEqual(latest, original);
+  await assert.rejects(resumed.auth.verifyEmail(credentials.email, original), { code: 'INVALID_OTP' });
+  await resumed.auth.verifyEmail(credentials.email, latest);
+  await assert.rejects(resumed.auth.verifyEmail(credentials.email, latest), { code: 'INVALID_OTP' });
+  assert.deepEqual(await resumed.auth.restore(), guest);
+  assert.deepEqual(await resumed.auth.logIn(credentials), { status: 'signedIn' });
   const upgraded = await auth.restore();
   assert.equal(upgraded.playerId, guest.playerId);
   assert.notEqual(upgraded.sessionId, guest.sessionId);
@@ -82,8 +102,9 @@ test('guest signup preserves the voting seat, history and votes across a browser
 
 test('failed login and duplicate signup keep the guest; account login does not merge rooms', async t => {
   setup(t);
-  const { auth, rooms } = await boot();
-  await auth.signUp(credentials);
+  const client = await boot();
+  const { auth, rooms } = client;
+  await createVerifiedAccount(client);
   const account = await auth.restore();
   await auth.signOut();
   await auth.continueAsGuest();
@@ -91,7 +112,7 @@ test('failed login and duplicate signup keep the guest; account login does not m
   const room = await rooms.join({ code: 'DEMO', displayName: 'Guest' });
   assert.equal(room.roster.length, 3);
   await assert.rejects(auth.logIn({ ...credentials, password: 'incorrect' }), { status: 401 });
-  await assert.rejects(auth.signUp(credentials), { status: 409 });
+  assert.deepEqual(await auth.signUp(credentials), pending);
   assert.deepEqual(await auth.restore(), guest);
   await auth.logIn(credentials);
   assert.equal((await auth.restore()).playerId, account.playerId);
@@ -126,13 +147,13 @@ test('native demo sessions and rooms disappear on process restart', async t => {
   assert.equal(await restarted.auth.restore(), null);
   await restarted.auth.continueAsGuest();
   await assert.rejects(restarted.rooms.listMine(), { status: 403 });
-  await restarted.auth.signUp(credentials);
+  await createVerifiedAccount(restarted);
   assert.deepEqual(await restarted.rooms.listMine(), []);
 });
 
-test('a session-storage write failure does not consume the guest or reserve the email', async t => {
+test('a session-storage failure during claim leaves the guest and the pending claim intact', async t => {
   setup(t);
-  const { auth } = await boot();
+  const { auth, demoInboxCode } = await boot();
   await auth.continueAsGuest();
   const guest = await auth.restore();
   const storage = globalThis.window.localStorage;
@@ -141,18 +162,20 @@ test('a session-storage write failure does not consume the guest or reserve the 
     if (key === 'unanimous.mockSession') throw new Error('Storage unavailable');
     write(key, value);
   });
-  await assert.rejects(auth.signUp(credentials), /Storage unavailable/);
+  await auth.signUp(credentials);
+  await auth.verifyEmail(credentials.email, demoInboxCode(credentials.email));
+  await assert.rejects(auth.logIn(credentials), /Storage unavailable/);
   failSession.mock.restore();
   const restarted = await boot();
   assert.deepEqual(await restarted.auth.restore(), guest);
-  await restarted.auth.signUp(credentials);
+  await restarted.auth.logIn(credentials);
   assert.equal((await restarted.auth.restore()).playerId, guest.playerId);
 });
 
 test('a different tab can revoke the current session while a room mutation is pending', async t => {
   setup(t);
   const first = await boot();
-  await first.auth.signUp(credentials);
+  await createVerifiedAccount(first);
   const second = await boot();
   assert.deepEqual(await second.auth.restore(), await first.auth.restore());
   const room = await second.rooms.create({ displayName: 'Host', decisionMode: 'majority' });
@@ -170,4 +193,57 @@ test('a different tab can revoke the current session while a room mutation is pe
   pause.mock.restore();
   await first.auth.logIn(credentials);
   assert.equal((await second.rooms.get(room.id)).phase, 'lobby');
+});
+
+test('verification on another device cannot claim the guest; conflict offers cancel or credential-checked switch', async t => {
+  const { entries } = setup(t);
+  const phone = await boot();
+  await phone.auth.continueAsGuest();
+  const guest = await phone.auth.restore();
+  const guestRoom = await phone.rooms.create({ displayName: 'Host', decisionMode: 'majority' });
+  await phone.auth.signUp(credentials);
+  const code = phone.demoInboxCode(credentials.email);
+  const guestCookie = entries.get('unanimous.mockSession');
+  entries.delete('unanimous.mockSession'); // Same demo DB, independent device session.
+  const tablet = await boot();
+  await tablet.auth.verifyEmail(credentials.email, code);
+  assert.equal(await tablet.auth.restore(), null);
+  await tablet.auth.logIn(credentials);
+  const other = await tablet.auth.restore();
+  assert.notEqual(other.playerId, guest.playerId);
+  const accountRoom = await tablet.rooms.create({ displayName: 'Tablet', decisionMode: 'majority' });
+
+  entries.set('unanimous.mockSession', guestCookie);
+  assert.deepEqual(await phone.auth.logIn(credentials), { status: 'guestSeatConflict' });
+  assert.deepEqual(await phone.auth.restore(), guest);
+  assert.equal((await phone.rooms.get(guestRoom.id)).roster[0].id, guest.playerId);
+  await assert.rejects(phone.auth.logIn({ ...credentials, password: 'wrong' }, true), { status: 401 });
+  assert.equal(entries.get('unanimous.mockSession'), guestCookie);
+  await phone.auth.logIn(credentials, true);
+  assert.equal((await phone.auth.restore()).playerId, other.playerId);
+  assert.deepEqual((await phone.rooms.listMine()).map(r => r.id), [accountRoom.id]);
+  await assert.rejects(phone.rooms.get(guestRoom.id), { status: 403 });
+});
+
+test('demo codes expire, limit attempts and throttle resends without verifying or persisting codes', async t => {
+  const { entries } = setup(t);
+  const { auth, demoInboxCode } = await boot();
+  await auth.signUp(credentials);
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const verify = code => auth.verifyEmail(credentials.email, code);
+  const resend = () => auth.resendVerification(credentials.email);
+  const initial = demoInboxCode(credentials.email);
+  assert.ok(!entries.get('unanimous.mockDb').includes(`"${initial}"`));
+  now += 300_001;
+  await assert.rejects(verify(initial), { code: 'OTP_EXPIRED' });
+  await resend();
+  for (let i = 0; i < 3; i++) await assert.rejects(verify('incorrect'), { code: 'INVALID_OTP' });
+  await assert.rejects(verify(demoInboxCode(credentials.email)), { code: 'TOO_MANY_ATTEMPTS' });
+  assert.deepEqual(await auth.logIn(credentials), pending);
+  await resend();
+  await resend();
+  await assert.rejects(resend(), { status: 429 });
+  await verify(demoInboxCode(credentials.email));
+  assert.equal(await auth.restore(), null);
 });

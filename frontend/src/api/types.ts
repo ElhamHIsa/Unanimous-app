@@ -24,10 +24,15 @@ export interface LogInInput {
   password: string;
 }
 
+export type VerificationPending = { status: 'verificationPending'; email: string };
+export type LoginResult = { status: 'signedIn' } | VerificationPending | { status: 'guestSeatConflict' };
+
 export interface AuthApi {
   restore(): Promise<AuthResponse | null>;
-  signUp(input: SignUpInput): Promise<void>;
-  logIn(input: LogInInput): Promise<void>;
+  signUp(input: SignUpInput): Promise<VerificationPending>;
+  logIn(input: LogInInput, switchAccount?: boolean): Promise<LoginResult>;
+  verifyEmail(email: string, otp: string): Promise<void>;
+  resendVerification(email: string): Promise<void>;
   continueAsGuest(): Promise<void>;
   signOut(): Promise<void>;
 }

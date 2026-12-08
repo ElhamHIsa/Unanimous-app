@@ -31,7 +31,7 @@ export default function RootLayout() {
 }
 
 function RootNavigator() {
-  const { isLoading, isSignedIn, status, sessionError, revalidate } = useSession();
+  const { isLoading, isSignedIn, user, status, sessionError, revalidate } = useSession();
 
   // Don't pick a screen until we know whether a saved session exists (avoids a flash of Welcome).
   if (isLoading) return <CenteredMessage message="Checking your session…" loading />;
@@ -51,6 +51,9 @@ function RootNavigator() {
       {/* Signed out only; signing in moves you to the Rooms tab */}
       <Stack.Protected guard={!isSignedIn}>
         <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!isSignedIn || !!user?.isGuest}>
+        <Stack.Screen name="verify" />
       </Stack.Protected>
     </Stack>
   );

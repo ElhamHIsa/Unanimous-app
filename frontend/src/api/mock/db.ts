@@ -7,11 +7,14 @@ import { verifier } from './credentials';
 
 export interface MockUser {
   id: string;
-  playerId: string;
+  playerId: string | null;
   email: string | null;
   displayName: string;
   isGuest: boolean;
   verifier: string | null;
+  emailVerified: boolean;
+  pendingGuest?: MockSession;
+  challenge?: { digest: string; expires: number; attempts: number };
 }
 
 export interface MockMember {
@@ -67,7 +70,7 @@ async function loadDb(storage: Storage, raw: string | null): Promise<void> {
   const users: MockUser[] = [];
   for (const old of Array.isArray(data?.users) ? data.users : []) {
     if (!old || typeof old.id !== 'string' || typeof old.displayName !== 'string') continue;
-    const legacy = typeof old.playerId !== 'string';
+    const legacy = !('playerId' in old);
     if (legacy || 'password' in old) migrate = true;
     const id = legacy ? `legacy-user-${old.id}` : old.id;
     const handle = typeof old.username === 'string' ? old.username.trim().toLowerCase() : null;
@@ -76,6 +79,9 @@ async function loadDb(storage: Storage, raw: string | null): Promise<void> {
     users.push({
       id, playerId: legacy ? old.id : old.playerId,
       displayName: old.displayName, email, isGuest: !!old.isGuest,
+      emailVerified: old.emailVerified ?? !old.isGuest,
+      pendingGuest: old.pendingGuest && { sessionId: old.pendingGuest.sessionId, userId: old.pendingGuest.userId },
+      challenge: old.challenge && { digest: old.challenge.digest, expires: old.challenge.expires, attempts: old.challenge.attempts },
       verifier: typeof old.verifier === 'string' ? old.verifier
         : !old.isGuest && typeof old.password === 'string' ? await verifier(old.password, id) : null,
     });

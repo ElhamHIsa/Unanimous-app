@@ -25,14 +25,20 @@ The examples follow Sam (host) and Jo (guest) in one majority room. Share the **
 | Better Auth endpoint | Request / purpose |
 |---|---|
 | `POST /api/auth/sign-in/anonymous` | Send `{}` to start playing without an account. |
-| `POST /api/auth/sign-up/email` | Send `{"name":"Sam","email":"sam@example.com","password":"<new password>"}`. Include the current anonymous session cookie to keep that player's seat when creating a **new** account. |
-| `POST /api/auth/sign-in/email` | Send `{"email":"sam@example.com","password":"<password>"}`. Signing in to an **existing** account resumes that account's player ID; it does not transfer the guest's seat or votes. |
+| `POST /api/auth/sign-up/email` | Send `{"name":"Sam","email":"sam@example.com","password":"<new password>"}`. A new account receives an email code, not a session. Include the guest cookie to reserve a seat transfer; duplicate signups do not reserve one. |
+| `POST /api/auth/email-otp/send-verification-otp` | Resend with `{"email":"sam@example.com","type":"email-verification"}`. Use the newest code. Respect `429` responses. |
+| `POST /api/auth/email-otp/verify-email` | Send `{"email":"sam@example.com","otp":"<six digits>"}`. A code lasts five minutes and allows three attempts. Success verifies the address without changing the current session. |
+| `POST /api/auth/sign-in/email` | Send `{"email":"sam@example.com","password":"<password>"}`. An unverified account with the correct password receives `403 EMAIL_NOT_VERIFIED`. Sign in from the original guest session to claim the reserved seat. An unrelated account never inherits guest activity. |
 | `GET /api/auth/get-session` | Read Better Auth's session and user. This is not the game roster identity. |
 | `POST /api/auth/sign-out` | Send `{}` with the session cookie to invalidate the session. |
 
-Use the cookie from the successful auth response, not a token from its JSON body. For cookie-authenticated auth POSTs, browser and command-line clients use `Origin: <public origin>`; the Expo auth client can send its `expo-origin` for the configured `unanimous://` scheme. On failed signup (e.g. email already registered), keep the anonymous session; do not clear its cookie or create a new player. No Google login, SMS, email verification or password-reset flow is part of this backend.
+Use the cookie from successful sign-in, not a token from the JSON body. Browser and command-line clients use `Origin: <public origin>`; Expo can send its `expo-origin` for `unanimous://`. Keep the guest cookie during signup, verification, resend, and failed login. There is no passwordless login or password-reset flow.
 
-**`GET /me` · Session required · No body.** Returns the stable game `playerId` used in the roster, host checks and votes. Do not send a player ID to prove identity. After an anonymous player signs up for a new account, `/me` returns the same ID, even on a later login.
+A guest session can reserve one account upgrade at a time. While it is pending, signing up with another address returns `409 GUEST_UPGRADE_PENDING`; it does not replace the first reservation. To finish the original upgrade, request a fresh code for its address if needed.
+
+If the new account already has a separate player (for example it opened the app on another device first), a pending guest claim returns `409 GUEST_SEAT_CONFLICT`. Cancel to keep playing as the guest. Only after explicit confirmation, retry password sign-in with `x-unanimous-switch-account: 1` to switch without importing guest rooms, votes, or host rights. Access to the old guest seat may be lost.
+
+**`GET /me` · Session required · No body.** Returns the stable game `playerId` used in the roster, host checks and votes. Do not send a player ID to prove identity. After a successful guest seat transfer, `/me` returns the same ID, even on a later login.
 
 **200 OK**
 ```json
@@ -49,7 +55,7 @@ Use the cookie from the successful auth response, not a token from its JSON body
 [{"id":"10000000-0000-4000-8000-000000000001","code":"A1B2C3D4","decisionMode":"majority","phase":"lobby","role":"host","memberCount":2,"winnerTitles":[],"updatedAt":"2026-01-01T12:00:00.000Z"}]
 ```
 
-Returns `200 []` for no rooms, `401` without a valid session, or `403` for an anonymous session. The roster role `guest` means non-host, not anonymous. Signing up with the current guest session preserves that player's rooms; signing into an existing account does not merge them. To resume an active room, open it by ID with the account session: no join request or new seat is needed. Completed and cancelled rooms are history-only on Home.
+Returns `200 []` for no rooms, `401` without a valid session, or `403` for an anonymous session. The roster role `guest` means non-host, not anonymous. Claiming the seat on verified sign-in preserves that player's rooms; switching accounts does not merge them. To resume an active room, open it by ID with the account session: no join request or new seat is needed. Completed and cancelled rooms are history-only on Home.
 
 ## 3. `POST /rooms` — create a room
 

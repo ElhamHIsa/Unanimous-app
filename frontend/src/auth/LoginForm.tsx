@@ -1,8 +1,9 @@
-import { Link } from 'expo-router';
+import { Link, router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { errorMessage } from '@/api/client';
 import { useSession } from '@/auth/SessionProvider';
+import { guestDestination, useAccountParams } from '@/auth/accountNavigation';
 import BackButton from '@/components/BackButton';
 import { Button } from '@/components/Button';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
@@ -18,7 +19,8 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
   const { logIn } = useSession();
   const passwordRef = useRef<TextFieldRef>(null);
 
-  const [email, setEmail] = useState('');
+  const params = useAccountParams();
+  const [email, setEmail] = useState(params.email);
   const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<Errors>({});
@@ -33,17 +35,22 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
     setErrors(next);
     setFormError(null);
     if (next.email || next.password) return;
-    if (switching) setConfirming(true);
-    else void handleLogIn();
+    void handleLogIn();
   };
-  const handleLogIn = async () => {
+  const handleLogIn = async (explicitSwitch = false) => {
+    if (busy) return;
     setBusy('login');
     try {
-      await logIn({ email: email.trim(), password });
+      const result = await logIn({ email: email.trim(), password }, explicitSwitch);
+      if (result.status === 'verificationPending') {
+        setPassword('');
+        router.replace({ pathname: '/verify', params: { email: result.email, roomId: params.roomId } });
+      }
+      setConfirming(result.status === 'guestSeatConflict');
     } catch (error) {
+      setConfirming(false);
       setFormError(errorMessage(error));
     } finally {
-      setConfirming(false);
       setBusy(null);
     }
   };
@@ -53,11 +60,12 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
       <BackButton fallbackHref={switching ? '/profile' : '/welcome'} />
       <Text style={styles.eyebrow}>WELCOME BACK</Text>
       <Text accessibilityRole="header" style={styles.title}>
-        {switching ? 'Switch account' : 'Log in'}
+        Log in
       </Text>
-      <Text style={styles.subtitle}>{USE_MOCK_API
-        ? 'Offline demo: use only your demo email and password, never real credentials.'
-        : 'Good to see you again. Make yourself at home.'}</Text>
+      <Text style={styles.subtitle}>{params.verified ? 'Email verified. Enter your password to log in.'
+        : 'Enter your email and password to log in or finish verifying your account.'}</Text>
+      {USE_MOCK_API && <Text style={styles.subtitle}>Offline demo: use only demo credentials.</Text>}
+      {switching && <Text style={styles.subtitle}>Use the account you created here to keep your seat. Logging in to an unrelated account replaces this guest session and may lose access to your rooms.</Text>}
 
       {formError && <FormError message={formError} />}
 
@@ -109,9 +117,19 @@ export default function LoginForm({ switching = false }: { switching?: boolean }
       />
 
       {switching ? (
-        <ConfirmDialog visible={confirming} title="Leave this guest account?"
-          message="Your guest rooms won't transfer to an existing account. You may lose access to them."
-          confirmLabel="Switch account" busy={busy === 'login'} onConfirm={handleLogIn} onCancel={() => setConfirming(false)} />
+        <>
+          <Link href={guestDestination(params.roomId)} replace style={styles.guestLink}>
+            {params.roomId ? 'Return to my room as guest' : 'Keep playing as guest'}
+          </Link>
+          <ConfirmDialog visible={confirming} title="This account already has a player"
+            message="Switching shows the account’s rooms. Your guest rooms, votes and host rights won’t transfer, and you may lose access to them."
+            confirmLabel="Switch to account" cancelLabel="Keep playing as guest" busy={busy === 'login'}
+            onConfirm={() => void handleLogIn(true)} onCancel={() => {
+              setConfirming(false);
+              setPassword('');
+              router.replace(guestDestination(params.roomId));
+            }} />
+        </>
       ) : (
         <>
           <Link href="/welcome" replace style={styles.guestLink}>

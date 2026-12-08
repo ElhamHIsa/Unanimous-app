@@ -40,19 +40,25 @@ export function createSessionLifecycle(api: AuthApi, announce: () => void) {
     await restore(++generation);
   }
 
-  async function mutate(action: () => Promise<void>, logout = false) {
+  async function mutate<T>(action: () => Promise<T>, sessionEffect: (result: T) => 'none' | 'restore' | 'logout') {
     if (writing) throw new Error('Another account change is in progress.');
     writing = true;
     const version = ++generation;
     try {
-      await action();
-      announce();
-      if (generation !== version) return;
-      if (logout) publish({ status: 'signedOut', session: null });
-      else {
-        refreshRequested = false;
-        await restore(version);
+      const result = await action();
+      const effect = sessionEffect(result);
+      if (effect !== 'none') {
+        announce();
+        if (generation === version) {
+          if (effect === 'logout') publish({ status: 'signedOut', session: null });
+          else {
+            refreshRequested = false;
+            await restore(version);
+            if (!refreshRequested && state.status === 'signedOut') throw new Error('No active session after authentication.');
+          }
+        }
       }
+      return result;
     } finally {
       if (generation === version) {
         writing = false;
@@ -61,9 +67,6 @@ export function createSessionLifecycle(api: AuthApi, announce: () => void) {
           await revalidate();
         }
       }
-    }
-    if (!logout && generation === version && state.status === 'signedOut') {
-      throw new Error('No active session after authentication.');
     }
   }
 
@@ -79,9 +82,12 @@ export function createSessionLifecycle(api: AuthApi, announce: () => void) {
       refreshRequested = false;
     },
     revalidate,
-    logIn: (input: Parameters<AuthApi['logIn']>[0]) => mutate(() => api.logIn(input)),
-    signUp: (input: Parameters<AuthApi['signUp']>[0]) => mutate(() => api.signUp(input)),
-    continueAsGuest: () => mutate(() => api.continueAsGuest()),
-    signOut: () => mutate(() => api.signOut(), true),
+    logIn: (...args: Parameters<AuthApi['logIn']>) =>
+      mutate(() => api.logIn(...args), result => result.status === 'signedIn' ? 'restore' : 'none'),
+    signUp: (input: Parameters<AuthApi['signUp']>[0]) => mutate(() => api.signUp(input), () => 'none'),
+    verifyEmail: (email: string, otp: string) => mutate(() => api.verifyEmail(email, otp), () => 'none'),
+    resendVerification: (email: string) => mutate(() => api.resendVerification(email), () => 'none'),
+    continueAsGuest: () => mutate(() => api.continueAsGuest(), () => 'restore'),
+    signOut: () => mutate(() => api.signOut(), () => 'logout'),
   };
 }

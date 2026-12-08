@@ -11,6 +11,12 @@ CREATE TABLE IF NOT EXISTS session (
   "ipAddress" text, "userAgent" text, "userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS "session_userId_idx" ON session ("userId");
+-- The original authenticated session is the one-use claim key; its owner
+-- identifies the guest. Revoking the session removes the binding.
+CREATE TABLE IF NOT EXISTS pending_guest_upgrades (
+  id text PRIMARY KEY REFERENCES session(id) ON DELETE CASCADE,
+  account_id text NOT NULL UNIQUE REFERENCES "user"(id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS account (
   id text PRIMARY KEY, "accountId" text NOT NULL, "providerId" text NOT NULL,
   "userId" text NOT NULL REFERENCES "user"(id) ON DELETE CASCADE,

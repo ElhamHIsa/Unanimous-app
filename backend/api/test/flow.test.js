@@ -4,13 +4,22 @@ import { once } from "node:events";
 import { setup } from "./harness.js";
 
 test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, async (t) => {
-	const { api, start, stop, base, db, socket } = await setup(t);
+	const { api, start, stop, base, db, socket, mail } = await setup(t);
 	const auth = "/api/auth";
 	const credentials = (name) => ({
 		name, email: `${name}@example.com`, password: "a-test-password-42",
 	});
-	const signup = (jar, name, status = 200) =>
-		api("POST", `${auth}/sign-up/email`, jar, credentials(name), status);
+	const register = (jar, name) => api("POST", `${auth}/sign-up/email`, jar, credentials(name));
+	const code = name => mail.get(credentials(name).email)?.at(-1);
+	const verify = (jar, name, otp = code(name), status = 200) =>
+		api("POST", `${auth}/email-otp/verify-email`, jar, { email: credentials(name).email, otp }, status);
+	const resend = name => api("POST", `${auth}/email-otp/send-verification-otp`, null,
+		{ email: credentials(name).email, type: "email-verification" });
+	async function signup(jar, name) {
+		await register(jar, name);
+		assert.equal((await verify(jar, name)).token, null);
+		await login(jar, name);
+	}
 	const login = (jar, name) =>
 		api("POST", `${auth}/sign-in/email`, jar, credentials(name));
 	const logout = (jar) => api("POST", `${auth}/sign-out`, jar, {});
@@ -47,6 +56,106 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 	assert.deepEqual(empty.rows, []);
 	await start();
 	await api("GET", "/healthz");
+
+	await t.test("OTP signup, retries, expiry and replay never authenticate without password", async () => {
+		const jar = new Map(), name = "otp-check", { email } = credentials(name);
+		assert.equal((await register(jar, name)).token, null);
+		assert.equal(await session(jar), null);
+		assert.equal(mail.get(email)?.length, 1);
+		const { rows: [stored] } = await db.query("SELECT id, value FROM verification");
+		assert.ok(stored && !stored.value.startsWith(`${code(name)}:`), "must not store the code as plaintext");
+		assert.equal((await api("POST", `${auth}/sign-in/email`, jar, credentials(name), 403)).code, "EMAIL_NOT_VERIFIED");
+		const first = code(name);
+		await resend(name);
+		const next = code(name);
+		// Independently generated codes can coincide.
+		if (first !== next) await verify(jar, name, first, 400);
+		const wrong = next === "000000" ? "999999" : "000000";
+		for (let i = (first !== next ? 1 : 0); i < 3; i++) await verify(jar, name, wrong, 400);
+		await verify(jar, name, next, 403);
+		await resend(name);
+		const expired = await db.query(`UPDATE verification SET "expiresAt" = now() - interval '1 minute' WHERE id = $1`, [stored.id]);
+		assert.equal(expired.rowCount, 1);
+		await verify(jar, name, code(name), 400);
+		await resend(name);
+		assert.equal((await verify(jar, name)).token, null);
+		assert.equal(await session(jar), null);
+		await verify(jar, name, code(name), 400);
+		await login(jar, name);
+		assert.equal((await session(jar)).user.emailVerified, true);
+		await api("POST", `${auth}/email-otp/send-verification-otp`, null, { email, type: "sign-in" }, 400);
+		await api("POST", `${auth}/sign-in/email-otp`, null, { email, otp: first }, 404);
+	});
+
+	await t.test("failed initial delivery leaves an unverified account recoverable by resend", async () => {
+		const jar = new Map(), name = "delivery-retry";
+		await register(jar, name);
+		assert.equal(code(name), undefined);
+		await api("POST", `${auth}/sign-in/email`, jar, credentials(name), 403);
+		await resend(name);
+		await verify(jar, name);
+		await login(jar, name);
+	});
+
+	await t.test("foreign-device verification does not move the seat; conflict requires explicit switch", async () => {
+		const phone = await guest(), tablet = new Map(), name = "two-devices";
+		const guestId = await me(phone), room = await createRoom(phone);
+		await register(phone, name);
+		await verify(tablet, name);
+		assert.deepEqual(await me(phone), guestId);
+		await login(tablet, name);
+		const accountId = await me(tablet);
+		assert.notDeepEqual(guestId, accountId);
+		const conflict = await api("POST", `${auth}/sign-in/email`, phone, credentials(name), 409);
+		assert.equal(conflict.code, "GUEST_SEAT_CONFLICT");
+		assert.deepEqual(await me(phone), guestId);
+		assert.deepEqual(await api("GET", `/rooms/${room.id}`, phone), room);
+		await api("POST", `${auth}/sign-in/email`, phone, credentials(name), 200, { "x-unanimous-switch-account": "1" });
+		assert.deepEqual(await me(phone), accountId);
+		await api("GET", `/rooms/${room.id}`, phone, undefined, 403);
+		assert.equal((await db.query("SELECT id FROM players WHERE id=$1", [guestId.playerId])).rowCount, 1);
+	});
+
+	await t.test("after guest sign-out another session cannot claim its pending seat", async () => {
+		const phone = await guest(), other = await guest(), name = "lost-session";
+		const oldSeat = await me(phone), otherSeat = await me(other);
+		await register(phone, name);
+		await logout(phone);
+		await verify(other, name);
+		await login(other, name);
+		const accountSeat = await me(other);
+		assert.notDeepEqual(accountSeat, oldSeat);
+		assert.notDeepEqual(accountSeat, otherSeat);
+	});
+
+	await t.test("a guest cannot silently replace a pending upgrade with a different email", async () => {
+		const jar = await guest(), name = "first-upgrade";
+		const originalSeat = await me(jar);
+		await register(jar, name);
+		await register(jar, name);
+		const changed = await api("POST", `${auth}/sign-up/email`, jar, credentials("second-upgrade"), 409);
+		assert.equal(changed.code, "GUEST_UPGRADE_PENDING");
+		assert.equal(code("second-upgrade"), undefined);
+		await verify(jar, name);
+		await login(jar, name);
+		assert.deepEqual(await me(jar), originalSeat);
+	});
+
+	await t.test("simultaneous sign-ins from the original guest preserve one player", async () => {
+		const phone = await guest(), name = "concurrent-claim";
+		const originalSeat = await me(phone);
+		await register(phone, name);
+		await verify(new Map(), name);
+		const second = new Map(phone);
+		const signIn = jar => api("POST", `${auth}/sign-in/email`, jar, credentials(name), [200, 409]);
+		const results = await Promise.all([signIn(phone), signIn(second)]);
+		const signedIn = results.findIndex(result => result.user?.email === credentials(name).email);
+		assert.notEqual(signedIn, -1);
+		assert.deepEqual(await me([phone, second][signedIn]), originalSeat);
+		const fresh = new Map();
+		await login(fresh, name);
+		assert.deepEqual(await me(fresh), originalSeat);
+	});
 
 	await t.test("recent rooms use the account's seat, actual activity and stable ordering", async () => {
 		const host = await guest(), member = new Map(), outsider = new Map();
@@ -119,7 +228,8 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 		assert.notDeepEqual(accountMe, anonMe);
 		await api("GET", path, account, undefined, 403);
 		await api("GET", `/rooms/${accountRoom.id}`, anon, undefined, 403);
-		await signup(anon, "returning", [400, 409, 422]);
+		// Better Auth hides duplicate emails with a generic pending response.
+		await register(anon, "returning");
 		await api("POST", `${auth}/sign-in/email`, anon, {
 			...credentials("returning"), password: "wrong-password",
 		}, 401);
@@ -143,6 +253,8 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 		const anon = await guest();
 		const identity = await me(anon);
 		const room = await createRoom(anon);
+		await register(anon, "transfer-failure");
+		await verify(anon, "transfer-failure");
 		// Interrupt the actual mapping write, not the earlier email validation.
 		await db.query(`
 			CREATE FUNCTION reject_test_transfer() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -151,14 +263,14 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 			FOR EACH ROW EXECUTE FUNCTION reject_test_transfer();
 		`);
 		try {
-			await signup(anon, "transfer-failure", [409, 500, 503]);
+			await api("POST", `${auth}/sign-in/email`, anon, credentials("transfer-failure"), [409, 500, 503]);
 		} finally {
 			await db.query("DROP TRIGGER reject_test_transfer ON players; DROP FUNCTION reject_test_transfer()");
 		}
 		assert.equal((await session(anon)).user.isAnonymous, true);
 		assert.deepEqual(await me(anon), identity);
 		assert.deepEqual(await api("GET", `/rooms/${room.id}`, anon), room);
-		await signup(anon, "transfer-failure");
+		await login(anon, "transfer-failure");
 		assert.equal((await session(anon)).user.email, credentials("transfer-failure").email);
 		assert.deepEqual(await me(anon), identity);
 		assert.deepEqual(await api("GET", `/rooms/${room.id}`, anon), room);
