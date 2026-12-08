@@ -143,7 +143,11 @@ export default function WelcomeScreen() {
           />
         </View>
         <View style={styles.dealBox}>
-          {dealFont && <Text style={[styles.deal, { fontFamily: dealFont }]}>Deal</Text>}
+          {dealFont && (
+            <Text numberOfLines={1} style={[styles.deal, { fontFamily: dealFont }]}>
+              Deal
+            </Text>
+          )}
         </View>
       </View>
 
@@ -192,12 +196,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 56,
   },
-  logo: { flexDirection: 'row', alignItems: 'center', height: 90 },
-  ai: { fontFamily: fonts.logoAI, fontSize: 64, color: colors.orange },
-  aiCover: { position: 'absolute', top: -8, bottom: -8, right: -4, backgroundColor: colors.cream },
+  // No fixed height: these decorative fonts draw below their own line box,
+  // and Android clips text to its box, which cut off the bottom of the logo.
+  logo: { flexDirection: 'row', alignItems: 'center', minHeight: 90 },
+  ai: { fontFamily: fonts.logoAI, fontSize: 64, lineHeight: 84, color: colors.orange },
+  aiCover: { position: 'absolute', top: 0, bottom: 0, right: -4, backgroundColor: colors.cream },
   // Fixed width so "AI" doesn't jump around while "Deal" changes fonts
-  dealBox: { width: 150, marginLeft: -6, justifyContent: 'center' },
-  deal: { fontSize: 56, color: colors.navy },
+  dealBox: { width: 150, marginLeft: -6, justifyContent: 'center', overflow: 'visible' },
+  // Extra line height and padding so the script font's tails and swashes have room on Android.
+  deal: { fontSize: 56, lineHeight: 84, paddingBottom: 12, paddingHorizontal: 4, color: colors.navy },
   buttons: { gap: 28, alignItems: 'center' },
   guest: { alignItems: 'center', gap: 6 },
   guestButton: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center' },
