@@ -55,13 +55,13 @@ type Place = {
 ### Errors
 
 If Google rejects the request (bad key, no billing, quota…), `searchPlaces` throws an `Error` whose
-message includes Google's status code and response. Catch it where you call the service:
+message includes Google's status code, not its response body. Catch it where you call the service:
 
 ```ts
 try {
   const places = await searchPlaces(query);
-} catch (error) {
-  // log it and return a friendly error to the client
+} catch {
+  // Return a friendly error without logging search text or provider payloads.
 }
 ```
 

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Router } from "express";
 import { authenticate, checkOrigin } from "../auth.ts";
 import { findRoom, insertRoom, listPlayerRooms, updateRoom } from "../db/rooms.ts";
@@ -14,6 +14,7 @@ import {
 	type Room,
 } from "../rooms/room.ts";
 import { snapshot } from "../rooms/snapshot.ts";
+import { claimRetry, finishRetry, retryGuidance } from "../rooms/retry.ts";
 import { recordVote } from "../rooms/voting.ts";
 import type { Near } from "../services/ai_retrieval_service.ts";
 import { planIdeas } from "../services/planner.ts";
@@ -28,6 +29,16 @@ function parseNear(value: unknown): Near | undefined {
 	if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return undefined;
 	return { latitude, longitude };
 }
+
+function planningContext(room: Room, near: unknown) {
+	return {
+		conversation: room.conversation ?? [],
+		previousIdeas: room.draft.map(({ title, details }) => ({ title, details })),
+		near: parseNear(near), // per request only; never stored
+	};
+}
+
+const plannerFailure = () => new HttpError(502, "The planning assistant couldn't come up with ideas. Try again.");
 
 export function createRoomRoutes(notify: (roomId: string) => void) {
 	const router = Router();
@@ -109,19 +120,52 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 		try {
 			plan = await planIdeas({
 				prompt: text,
-				conversation: current.conversation.slice(-6), // recent turns are enough context
-				previousIdeas: current.draft.map((option) => option.title),
-				feedbackSummary: current.retrySummary,
-				near: parseNear(req.body?.near), // used for this search only; never stored
+				...planningContext(current, req.body?.near),
 			});
-		} catch (error) {
-			console.error("Planning assistant failed:", error);
-			throw new HttpError(502, "The planning assistant couldn't come up with ideas. Try again.");
+		} catch {
+			throw plannerFailure();
 		}
 
-		const room = await updateAndNotify("id", req.params.id, (room) =>
-			promptRoom(room, playerId, text, plan),
-		);
+		const room = await updateAndNotify("id", req.params.id, (room) => {
+			if (room.round !== current.round || room.conversation?.length !== current.conversation?.length)
+				throw new HttpError(409, "The draft changed. Refresh and try again.");
+			promptRoom(room, playerId, text, plan);
+		});
+		res.json(snapshot(room, playerId));
+	});
+
+	router.post("/:id/retry", async (req, res) => {
+		const playerId = res.locals.playerId;
+		const token = randomUUID();
+		const current = await updateRoom("id", req.params.id, (room) => {
+			claimRetry(room, playerId, req.body?.round, token);
+		});
+		if (current.retry?.status !== "generating" || current.retry.claim !== token) {
+			res.json(snapshot(current, playerId));
+			return;
+		}
+		notify(current.id);
+
+		const guidance = retryGuidance(current.feedback ?? [], current.round - 1);
+		let result = null;
+		try {
+			const plan = await planIdeas({
+				prompt: `Suggest different options for round ${current.round}. The previous vote had no shared choice.`,
+				...planningContext(current, req.body?.near),
+				constraints: guidance.constraints,
+			});
+			result = { guidance, plan };
+		} catch {
+			// A provider/context-limit error is retryable; never log a payload or error body.
+		}
+		let changed = false;
+		const room = await updateRoom("id", current.id, (room) => {
+			changed = finishRetry(room, current.round, token, result);
+		});
+		if (changed) {
+			notify(current.id);
+			if (!result) throw plannerFailure();
+		}
 		res.json(snapshot(room, playerId));
 	});
 

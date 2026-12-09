@@ -4,7 +4,7 @@ Use the configured public origin as the base URL (e.g. `http://localhost:3000` l
 
 `/healthz` is public. `/me`, all room endpoints and the WebSocket handshake use the same Better Auth session cookie. Preserve `Set-Cookie` responses in a cookie jar; use separate jars for independent players. Neither `Authorization: Bearer` nor `POST /guests` is supported.
 
-The examples follow Sam (host) and Jo (guest) in one majority room. Share the **code** to invite someone; use the **room `id`** for `:id` in paths and a published **option `id`** for `:optionId`. Room endpoints return the room as seen by the caller. Only the host sees `conversation`, `draft` and `retrySummary`; each member sees only their own votes.
+The examples follow Sam (host) and Jo (guest) in one majority room. Share the **code** to invite someone; use the **room `id`** for `:id` in paths and a published **option `id`** for `:optionId`. Only the host sees `conversation`, `draft` and `retryStatus`; each member sees only their own votes. No member receives individual feedback notes.
 
 ## 1. `GET /healthz` — check readiness
 
@@ -79,7 +79,7 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
   ],
   "options": [], "winners": [], "ownVotes": [],
   "progress": {"cast": 0, "required": 0},
-  "conversation": [], "draft": [], "retrySummary": null
+  "conversation": [], "draft": [], "retryStatus": null
 }
 ```
 
@@ -138,7 +138,7 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
   ],
   "options": [], "winners": [], "ownVotes": [],
   "progress": {"cast": 0, "required": 0},
-  "conversation": [], "draft": [], "retrySummary": null
+  "conversation": [], "draft": [], "retryStatus": null
 }
 ```
 
@@ -149,7 +149,7 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
 
 ## 6. `POST /rooms/:id/prompt` — preview suggestions privately
 
-**Host only · Prompting phase.** Send `text` (1–1000 characters). The mock appends a canned reply and replaces the draft with three fixture options; it does not interpret the prompt. Guests cannot see the conversation or draft.
+**Host only · Prompting phase.** Send `text` (1–1000 characters). Each turn records the reply, round and suggested ideas; only the latest draft can be published. The example uses the no-provider sample ideas and omits the per-turn `ideas` array for brevity. Guests cannot see the conversation or draft.
 
 **Request**
 ```json
@@ -167,13 +167,13 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
   ],
   "options": [], "winners": [], "ownVotes": [],
   "progress": {"cast": 0, "required": 0},
-  "conversation": [{"text": "Weekend ideas?", "reply": "Here are three sample ideas."}],
+  "conversation": [{"round": 1, "text": "Weekend ideas?", "reply": "Here are three sample ideas."}],
   "draft": [
     {"id": "20000000-0000-4000-8000-000000000001", "title": "Picnic", "details": "Bring lunch to a park."},
     {"id": "20000000-0000-4000-8000-000000000002", "title": "Board games", "details": "Play a game together."},
     {"id": "20000000-0000-4000-8000-000000000003", "title": "Movie night", "details": "Pick a film to watch."}
   ],
-  "retrySummary": null
+  "retryStatus": null
 }
 ```
 
@@ -201,8 +201,8 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
     {"id": "20000000-0000-4000-8000-000000000003", "title": "Movie night", "details": "Pick a film to watch."}
   ],
   "winners": [], "ownVotes": [], "progress": {"cast": 0, "required": 6},
-  "conversation": [{"text": "Weekend ideas?", "reply": "Here are three sample ideas."}],
-  "draft": [], "retrySummary": null
+  "conversation": [{"round": 1, "text": "Weekend ideas?", "reply": "Here are three sample ideas.", "published": true}],
+  "draft": [], "retryStatus": null
 }
 ```
 
@@ -240,7 +240,9 @@ Returns `200 []` for no rooms, `401` without a valid session, or `403` for an an
 }
 ```
 
-The final required vote triggers the tally. In **majority**, every option tied for the most accepts wins (even if all got zero). In **unanimous**, every option everyone accepted wins. If none qualify, the response is already back in `prompting`: `round` increments, old votes/options are cleared, and the host sees an anonymous `retrySummary`. Use newly published option IDs for the next round.
+The final required vote triggers the tally. In **majority**, every option tied for the most accepts wins (even if all got zero). In **unanimous**, every option everyone accepted wins. If none qualify, the response is already back in `prompting`: `round` increments, old votes/options are cleared, the host’s planning thread is retained, and `retryStatus` is `pending`. Use newly published option IDs for the next round.
+
+**`POST /rooms/:id/retry` (host only).** On return to planning, send `{"round": 2}` using the current round number, optionally with the host's `near` location as for `/prompt`. The assistant uses the planning history and broad preferences from rejection notes, not the group chat. Its opening turn has no host `text`. Repeated calls for the same round do not add another turn. A host may see `generating` while a request is underway or `failed` if it needs a manual retry. On success, the host gets a private draft and `retryStatus: null`; voting resumes only after `/publish`.
 
 **409 Conflict** — changing an existing vote or trying to cast a new one outside voting:
 ```json
@@ -295,7 +297,7 @@ The final required vote triggers the tally. In **majority**, every option tied f
   ],
   "options": [], "winners": [], "ownVotes": [],
   "progress": {"cast": 0, "required": 0},
-  "conversation": [], "draft": [], "retrySummary": null
+  "conversation": [], "draft": [], "retryStatus": null
 }
 ```
 

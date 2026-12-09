@@ -10,12 +10,23 @@ type Seat = { id: string; displayName: string; role: "host" | "guest" };
 type Vote = { user: string; option: string; accepted: boolean };
 // A chat message between room members. name is copied so it still shows if the roster changes.
 export type Message = { id: string; from: string; name: string; text: string; sentAt: string };
-type Feedback = {
+export type Feedback = {
 	round: number;
 	title: string;
 	accepted: boolean;
 	reason: string;
 };
+export type PlanningTurn = {
+	text?: string;
+	reply: string;
+	round?: number;
+	ideas?: Pick<Option, "title" | "details">[];
+	published?: boolean;
+};
+type Retry = { round: number } & (
+	| { status: "pending" | "failed" }
+	| { status: "generating"; claim: string; expiresAt: number }
+);
 
 export type Room = {
 	id: string;
@@ -24,12 +35,13 @@ export type Room = {
 	phase: "lobby" | "prompting" | "voting" | "completed" | "cancelled";
 	round: number;
 	roster: Seat[];
-	conversation: { text: string; reply: string }[];
+	conversation: PlanningTurn[];
 	draft: Option[];
 	options: Option[];
 	votes: Vote[];
 	feedback: Feedback[];
-	retrySummary: string | null;
+	retry?: Retry | null;
+	retrySummary?: string | null; // pre-retry rooms only; never send this to clients or the planner
 	winners: string[];
 	messages?: Message[]; // optional: rooms created before chat existed have none
 };
@@ -55,7 +67,7 @@ export function newRoom(
 		options: [],
 		votes: [],
 		feedback: [],
-		retrySummary: null,
+		retry: null,
 		winners: [],
 		messages: [],
 	};
@@ -86,7 +98,7 @@ const sampleRounds = [
 	],
 ];
 
-function requireHost(room: Room, playerId: string) {
+export function requireHost(room: Room, playerId: string) {
 	if (requireMember(room, playerId).role !== "host")
 		throw new HttpError(403, "Host only");
 }
@@ -98,10 +110,22 @@ export function startRoom(room: Room, playerId: string) {
 	room.phase = "prompting";
 }
 
+export function retryStatus(room: Room) {
+	if (room.phase !== "prompting") return null;
+	if (room.retry?.round === room.round) {
+		const retry = room.retry;
+		return retry.status === "generating" && retry.expiresAt <= Date.now() ? "pending" : retry.status;
+	}
+	// Older failed ballots cleared the thread before returning to prompting.
+	if (room.retry === undefined && room.retrySummary && !room.draft.length && !room.conversation?.length)
+		return "pending";
+	return null;
+}
+
 // Checked before calling the AI (so a guest can't spend AI credits) and again when saving.
 export function assertCanPrompt(room: Room, playerId: string) {
 	requireHost(room, playerId);
-	if (room.phase !== "prompting")
+	if (room.phase !== "prompting" || retryStatus(room))
 		throw new HttpError(409, "Cannot prompt in the current room state");
 }
 
@@ -116,32 +140,36 @@ export function promptRoom(
 	assertCanPrompt(room, playerId);
 	const text = requireText(prompt, "text", 1000);
 
-	if (plan) {
-		room.conversation.push({ text, reply: plan.reply });
-		room.draft = plan.ideas.map(({ title, details, place }) => ({
-			id: randomUUID(),
-			title,
-			details,
-			place,
-		}));
-		return;
-	}
+	rememberOptions(room, room.draft, false);
+	saveDraft(room, plan, plan?.reply ?? "Here are three sample ideas.", text);
+}
 
-	room.conversation.push({ text, reply: "Here are three sample ideas." });
-	const ideas = sampleRounds[(room.round - 1) % sampleRounds.length];
-	room.draft = ideas.map(([title, details]) => ({
-		id: randomUUID(),
-		title,
-		details,
-	}));
+export function saveDraft(room: Room, plan: Plan | null, reply: string, text?: string) {
+	const ideas = plan?.ideas ?? sampleRounds[(room.round - 1) % sampleRounds.length]
+		.map(([title, details]) => ({ title, details }));
+	room.draft = ideas.map((idea) => ({ id: randomUUID(), ...idea }));
+	(room.conversation ??= []).push({
+		...(text !== undefined && { text }), reply, round: room.round,
+		ideas: ideas.map(({ title, details }) => ({ title, details })),
+	});
+}
+
+// A legacy paired turn has no ideas, but its still-current draft/ballot is known.
+export function rememberOptions(room: Room, options: Option[], published: boolean) {
+	const last = room.conversation?.at(-1);
+	if (!last || !options.length) return;
+	last.round ??= room.round;
+	last.ideas ??= options.map(({ title, details }) => ({ title, details }));
+	if (published) last.published = true;
 }
 
 export function publishDraft(room: Room, playerId: string) {
 	requireHost(room, playerId);
-	if (room.phase !== "prompting" || room.draft.length === 0) {
+	if (room.phase !== "prompting" || retryStatus(room) || room.draft.length === 0) {
 		throw new HttpError(409, "Cannot publish in the current room state");
 	}
 	room.options = room.draft;
+	rememberOptions(room, room.options, true);
 	room.draft = [];
 	room.phase = "voting";
 }

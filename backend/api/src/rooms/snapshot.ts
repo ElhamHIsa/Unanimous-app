@@ -1,4 +1,4 @@
-import { requireMember, type Room } from "./room.ts";
+import { requireMember, retryStatus, type Room } from "./room.ts";
 
 export function snapshot(room: Room, playerId: string) {
 	const seat = requireMember(room, playerId);
@@ -22,9 +22,9 @@ export function snapshot(room: Room, playerId: string) {
 			required: room.options.length * room.roster.length,
 		},
 		...(seat.role === "host" && {
-			conversation: room.conversation,
+			conversation: room.conversation ?? [],
 			draft: room.draft,
-			retrySummary: room.retrySummary,
+			retryStatus: retryStatus(room),
 		}),
 	};
 }

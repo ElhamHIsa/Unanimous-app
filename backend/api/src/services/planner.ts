@@ -9,6 +9,8 @@
 // the room falls back to sample ideas (so tests and teammates without a key keep working).
 
 import { searchPlaces, type Near, type Place } from "./ai_retrieval_service.ts";
+import type { PlanningTurn } from "../rooms/room.ts";
+import type { retryGuidance } from "../rooms/retry.ts";
 
 const CLOUDFLARE_MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const GOOGLE_MODEL = "gemma-4-26b-a4b-it"; // "gemma-4-31b-it" is the larger model
@@ -22,9 +24,9 @@ type RawIdea = { title: string; details: string; placeQuery: string | null };
 
 export type PlanRequest = {
 	prompt: string;
-	conversation: { text: string; reply: string }[]; // earlier turns, oldest first
-	previousIdeas: string[]; // titles of the current draft, so "cheaper" or "more like #2" make sense
-	feedbackSummary: string | null; // anonymous summary after a round with no agreement
+	conversation: PlanningTurn[]; // earlier turns, oldest first
+	previousIdeas: { title: string; details: string }[];
+	constraints?: ReturnType<typeof retryGuidance>["constraints"];
 	near?: Near; // the host's location, if they shared it (used for the search only, never stored)
 };
 
@@ -42,6 +44,8 @@ Reply with ONLY a JSON object, no other text, in exactly this shape:
   Use null for ideas that aren't at a place (e.g. a movie night at home).
 - Never invent prices, addresses, distances, ratings or opening hours. The app adds real ones.
 - If the host asks to change the previous options, adjust them rather than starting over.
+- On a retry, use the planning history and broad constraints to suggest alternatives to the published set.
+  Never speculate about voters, their reasons, or how many people wanted a change.
 - If the host's message is unrelated to planning, still offer reasonable ideas and say so in reply.`;
 
 type Message = { role: "user" | "model"; text: string };
@@ -68,16 +72,14 @@ function chooseProvider(): ((messages: Message[]) => Promise<string>) | null {
 
 // Earlier turns let the host refine ("cheaper", "closer", "more like the second one").
 function buildMessages(request: PlanRequest): Message[] {
-	const history = request.conversation.flatMap((turn): Message[] => [
-		{ role: "user", text: turn.text },
-		{ role: "model", text: turn.reply },
-	]);
+	// One ordered transcript also supports adjacent assistant turns after a retry.
 	const context = [
-		request.previousIdeas.length && `Current options: ${request.previousIdeas.join("; ")}.`,
-		request.feedbackSummary && `The last round had no agreement. ${request.feedbackSummary}`,
+		request.conversation.length && `Planning transcript (oldest first): ${JSON.stringify(request.conversation)}`,
+		request.previousIdeas.length && `Current draft: ${JSON.stringify(request.previousIdeas)}`,
+		request.constraints?.length && `Broad changes for previous options: ${JSON.stringify(request.constraints)}`,
 		request.near && "The group shared its location; searches will be centered on it.",
 	].filter(Boolean);
-	return [...history, { role: "user", text: [...context, request.prompt].join("\n\n") }];
+	return [{ role: "user", text: [...context, request.prompt].join("\n\n") }];
 }
 
 // Cloudflare's OpenAI-compatible endpoint.
@@ -129,8 +131,7 @@ async function postJson<T>(url: string, headers: Record<string, string>, body: u
 		signal: AbortSignal.timeout(TIMEOUT_MS),
 	});
 	if (!response.ok) {
-		// The URL and status are enough to debug; never log the headers (they hold the key).
-		throw new Error(`AI request failed (${response.status}): ${(await response.text()).slice(0, 500)}`);
+		throw new Error(`AI request failed (${response.status})`);
 	}
 	return (await response.json()) as T;
 }
@@ -139,7 +140,7 @@ async function postJson<T>(url: string, headers: Record<string, string>, body: u
 export function parsePlan(text: string): { reply: string; ideas: RawIdea[] } {
 	const start = text.indexOf("{");
 	const end = text.lastIndexOf("}");
-	if (start === -1 || end <= start) throw new Error(`The AI did not return JSON: ${text.slice(0, 200)}`);
+	if (start === -1 || end <= start) throw new Error("The AI did not return JSON");
 
 	const data = JSON.parse(text.slice(start, end + 1)) as { reply?: unknown; ideas?: unknown };
 	const ideas = (Array.isArray(data.ideas) ? data.ideas : [])
@@ -173,8 +174,8 @@ async function withPlace(idea: RawIdea, near?: Near): Promise<Idea> {
 		if (!place) return { title: idea.title, details: idea.details, place: null };
 		// Show the real place's name; the AI's title was a description of it.
 		return { title: place.name || idea.title, details: idea.details, place };
-	} catch (error) {
-		console.error(`Place lookup failed for "${idea.placeQuery}":`, error);
+	} catch {
+		console.error("Place lookup failed");
 		return { title: idea.title, details: idea.details, place: null };
 	}
 }

@@ -72,10 +72,10 @@ export function RejectReason({ option, busy, onSubmit, onUndo }: RejectReasonPro
       </View>
 
       <Text accessibilityRole="header" style={styles.why}>
-        Why not this one?
+        Optional: What should change next round?
       </Text>
       <Text style={styles.whySub}>
-        Sharing a reason is optional. Your group only sees reasons without names, and they help the next round of ideas.
+        The AI will use your feedback to suggest alternatives. The host may see a general summary, but not your individual response or your name.
       </Text>
 
       <View style={styles.reasons}>

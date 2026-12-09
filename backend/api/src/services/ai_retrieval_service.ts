@@ -102,6 +102,7 @@ function getApiKey(): string {
  */
 export async function searchPlaces(textQuery: string, pageSize = 8, near?: Near): Promise<Place[]> {
   const response = await fetch(TEXT_SEARCH_URL, {
+    signal: AbortSignal.timeout(30_000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -116,7 +117,7 @@ export async function searchPlaces(textQuery: string, pageSize = 8, near?: Near)
   });
 
   if (!response.ok) {
-    throw new Error(`Places Text Search failed (${response.status}): ${await response.text()}`);
+    throw new Error(`Places Text Search failed (${response.status})`);
   }
 
   // Google omits "places" entirely when nothing matches.
@@ -160,7 +161,7 @@ function formatPrice(place: GooglePlace): string | null {
 // so it is safe to send to the app. Each call is billed as a Place Photo request.
 async function getPhotoUrl(photoName: string): Promise<string | null> {
   const url = `${PLACES_BASE_URL}/${photoName}/media?maxWidthPx=${PHOTO_MAX_WIDTH_PX}&skipHttpRedirect=true`;
-  const response = await fetch(url, { headers: { "X-Goog-Api-Key": getApiKey() } });
+  const response = await fetch(url, { headers: { "X-Goog-Api-Key": getApiKey() }, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) return null; // a missing photo should not fail the whole search
   const { photoUri } = (await response.json()) as { photoUri?: string };
   return photoUri ?? null;

@@ -17,13 +17,15 @@ import { colors, fonts, spacing } from '@/constants/theme';
 import { useDeviceLocation } from '@/hooks/useDeviceLocation';
 import { formatCode, useRoom } from '@/room/RoomProvider';
 import { RoomChatButton } from '@/room/RoomChatButton';
+import { RetryDraft } from '@/room/RetryDraft';
 
 const STARTERS = ['Dinner for 6, under $20 each', 'Something outdoors this Saturday', 'Indoors and a little adventurous'];
 const FOLLOW_UPS = ['Make it cheaper', 'Somewhere closer', 'Make it an indoor event'];
 
 export default function PromptScreen() {
   const { room, isHost, run } = useRoom();
-  const { coords } = useDeviceLocation(); // centers the place search on the host, if shared
+  const { coords, status } = useDeviceLocation();
+  const near = status === 'granted' ? coords ?? undefined : undefined;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [text, setText] = useState('');
   const [pending, setPending] = useState<string | null>(null); // the prompt being answered
@@ -36,17 +38,20 @@ export default function PromptScreen() {
 
   const conversation = room.conversation ?? [];
   const draft = room.draft ?? [];
-  const canSend = !pending && text.trim().length > 0;
-  const canFinish = draft.length > 0 && !pending;
+  const retry = room.phase === 'prompting' ? room.retryStatus : null;
+  const canPrompt = room.phase === 'prompting' && !retry && !pending && !publishing;
+  const canSend = canPrompt && text.trim().length > 0;
+  const canFinish = draft.length > 0 && canPrompt;
+  const showDraft = draft.length > 0 && !retry;
 
   const send = async (value: string) => {
     const prompt = value.trim();
-    if (!prompt || pending) return;
+    if (!prompt || !canPrompt) return;
     setPending(prompt);
     setText('');
     setError(null);
     try {
-      await run((id) => roomsApi.prompt(id, prompt, coords ?? undefined));
+      await run((id) => roomsApi.prompt(id, prompt, near));
     } catch (e) {
       setError(errorMessage(e));
       setText(prompt); // give the text back so it isn't lost
@@ -56,6 +61,7 @@ export default function PromptScreen() {
   };
 
   const publish = async () => {
+    if (!canFinish) return;
     setPublishing(true);
     setPublishError(null);
     try {
@@ -112,16 +118,7 @@ export default function PromptScreen() {
 
         <LocationPrompt reason="to suggest places near you" />
 
-        {room.retrySummary && (
-          <View style={styles.retry}>
-            <Text style={styles.retryTitle}>Round {room.round}: nobody agreed yet</Text>
-            <Text style={styles.retryText}>
-              {room.retrySummary} Try ideas that answer what held people back.
-            </Text>
-          </View>
-        )}
-
-        {conversation.length === 0 && !pending && (
+        {conversation.length === 0 && canPrompt && (
           <View style={styles.suggestions}>
             <Text style={styles.suggestionsLabel}>Not sure where to start? Try one:</Text>
             {STARTERS.map((starter) => (
@@ -132,29 +129,44 @@ export default function PromptScreen() {
 
         {conversation.map((turn, index) => (
           <View key={index} style={styles.turn}>
-            <HostBubble text={turn.text} />
+            {turn.round != null && conversation[index - 1]?.round !== turn.round && (
+              <RoundMarker round={turn.round} />
+            )}
+            {turn.text ? <HostBubble text={turn.text} /> : null}
             <AssistantReply text={turn.reply} />
+            {!!turn.ideas?.length && !(index === conversation.length - 1 && showDraft && !turn.published) && (
+              <View style={styles.options}>
+                <Text style={styles.eyebrow}>{turn.published ? 'SHARED FOR VOTING' : 'EARLIER DRAFT'}</Text>
+                {turn.ideas.map((idea, i) => <OptionCard key={i} option={idea} index={i} />)}
+              </View>
+            )}
           </View>
         ))}
+
+        {room.round > 1 && conversation.at(-1)?.round !== room.round && <RoundMarker round={room.round} />}
+        {retry && <RetryDraft key={`${room.id}:${room.round}`} round={room.round} status={retry} near={near} />}
+
+        {showDraft && (
+          <View style={styles.options}>
+            <Text style={styles.eyebrow}>CURRENT DRAFT</Text>
+            {draft.map((option, index) => (
+              <OptionCard key={option.id} option={option} index={index} />
+            ))}
+            {canPrompt && (
+              <View style={styles.chips}>
+                {FOLLOW_UPS.map((followUp) => (
+                  <Chip key={followUp} label={`${followUp}  +`} onPress={() => send(followUp)} />
+                ))}
+              </View>
+            )}
+            {canFinish && <Text style={styles.doneHint}>Happy with these? Tap Done to share them with the room.</Text>}
+          </View>
+        )}
 
         {pending && (
           <View style={styles.turn}>
             <HostBubble text={pending} />
             <AssistantTyping />
-          </View>
-        )}
-
-        {draft.length > 0 && !pending && (
-          <View style={styles.options}>
-            {draft.map((option, index) => (
-              <OptionCard key={option.id} option={option} index={index} />
-            ))}
-            <View style={styles.chips}>
-              {FOLLOW_UPS.map((followUp) => (
-                <Chip key={followUp} label={`${followUp}  +`} onPress={() => send(followUp)} />
-              ))}
-            </View>
-            <Text style={styles.doneHint}>Happy with these? Tap Done to share them with the room.</Text>
           </View>
         )}
 
@@ -165,6 +177,7 @@ export default function PromptScreen() {
         <TextInput
           value={text}
           onChangeText={setText}
+          editable={!retry && !publishing}
           placeholder={draft.length ? 'Refine these, or ask for something new…' : 'Ask for ideas…'}
           placeholderTextColor={colors.navyMuted}
           accessibilityLabel="Message the planning assistant"
@@ -188,7 +201,7 @@ export default function PromptScreen() {
       </View>
 
       <ConfirmDialog
-        visible={confirming}
+        visible={confirming && !retry}
         title="Share these options?"
         message={`Everyone in the room will start swiping on these ${draft.length} options. You can’t change them after this.`}
         confirmLabel="Share options"
@@ -244,7 +257,11 @@ function AssistantTyping() {
   );
 }
 
-function OptionCard({ option, index }: { option: RoomOption; index: number }) {
+function RoundMarker({ round }: { round: number }) {
+  return <Text accessibilityRole="header" style={styles.round}>Round {round}</Text>;
+}
+
+function OptionCard({ option, index }: { option: Omit<RoomOption, 'id'>; index: number }) {
   return (
     <View style={styles.option}>
       {option.place && <PlacePhoto place={option.place} height={120} style={styles.optionPhoto} />}
@@ -319,15 +336,7 @@ const styles = StyleSheet.create({
   title: { marginTop: spacing.xs, fontFamily: fonts.semibold, fontSize: 23, lineHeight: 31, color: colors.navy },
   sub: { marginTop: 2, fontFamily: fonts.regular, fontSize: 12, lineHeight: 18, color: colors.navy },
 
-  retry: {
-    padding: spacing.lg,
-    borderRadius: 16,
-    borderLeftWidth: 4,
-    borderLeftColor: colors.orange,
-    backgroundColor: colors.white,
-  },
-  retryTitle: { fontFamily: fonts.semibold, fontSize: 14, color: colors.navy },
-  retryText: { marginTop: spacing.xs, fontFamily: fonts.regular, fontSize: 13, lineHeight: 19, color: colors.navy },
+  round: { fontFamily: fonts.semibold, fontSize: 16, color: colors.navy },
 
   suggestions: { gap: spacing.sm },
   suggestionsLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.navy },

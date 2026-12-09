@@ -15,6 +15,7 @@ const httpRooms: RoomsApi = {
   get: (id) => apiFetch<Room>(roomPath(id)),
   start: (id) => post(roomPath(id, 'start')),
   prompt: (id, text, near) => post(roomPath(id, 'prompt'), { text, near }),
+  retry: (id, round, near) => post(roomPath(id, 'retry'), { round, near }),
   publish: (id) => post(roomPath(id, 'publish')),
   cancel: (id) => post(roomPath(id, 'cancel')),
   sendMessage: (id, text) => post(roomPath(id, 'messages'), { text }),

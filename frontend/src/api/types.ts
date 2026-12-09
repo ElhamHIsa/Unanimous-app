@@ -87,8 +87,11 @@ export interface RoomMessage {
 }
 
 export interface PromptTurn {
-  text: string; // what the host asked
+  text?: string; // absent when the assistant opens a retry round
   reply: string; // what the planning assistant answered
+  round?: number;
+  ideas?: Pick<RoomOption, 'title' | 'details'>[];
+  published?: boolean;
 }
 
 // GET /rooms/:id and every room action return this, as seen by the caller.
@@ -112,7 +115,7 @@ export interface Room {
   // Host only:
   conversation?: PromptTurn[];
   draft?: RoomOption[];
-  retrySummary?: string | null;
+  retryStatus?: 'pending' | 'generating' | 'failed' | null;
 }
 
 // One row in "Recent rooms".
@@ -135,6 +138,7 @@ export interface RoomsApi {
   start(roomId: string): Promise<Room>;
   // near: the host's location, if shared, so suggestions are nearby. Not stored by the server.
   prompt(roomId: string, text: string, near?: LatLng): Promise<Room>;
+  retry(roomId: string, round: number, near?: LatLng): Promise<Room>;
   publish(roomId: string): Promise<Room>;
   // Room chat: any member, any phase except cancelled. 1-500 characters.
   sendMessage(roomId: string, text: string): Promise<Room>;

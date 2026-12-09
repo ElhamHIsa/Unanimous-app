@@ -100,6 +100,38 @@ test('guest signup preserves the voting seat, history and votes across a browser
   assert.equal((await restarted.rooms.listMine())[0].id, room.id);
 });
 
+test('a returning host gets one private draft per failed round without starting another vote', async t => {
+  setup(t);
+  const { auth, rooms } = await boot();
+  await auth.continueAsGuest();
+  const { id } = await rooms.create({ displayName: 'Host', decisionMode: 'unanimous' });
+  await rooms.start(id);
+  await rooms.prompt(id, 'A low-cost evening');
+  const secret = 'My uniquely identifiable reason';
+  for (const round of [1, 2]) {
+    const ballot = await rooms.publish(id);
+    for (const [i, option] of ballot.options.entries()) {
+      await rooms.vote(id, option.id, { accepted: false, reason: round === 1 && i === 0 ? secret : undefined });
+    }
+    const resumed = (await boot()).rooms;
+    const pending = await resumed.get(id);
+    assert.equal(pending.retryStatus, 'pending');
+    assert.equal(pending.conversation.at(-1).published, true);
+    assert.deepEqual(pending.conversation.at(-1).ideas, ballot.options.map(({ title, details }) => ({ title, details })));
+    await assert.rejects(resumed.retry(id, round), { status: 409 });
+    const [fresh, duplicate] = await Promise.all([resumed.retry(id, round + 1), resumed.retry(id, round + 1)]);
+    assert.deepEqual(duplicate, fresh);
+    assert.equal(fresh.phase, 'prompting');
+    assert.equal(fresh.conversation[0].text, 'A low-cost evening');
+    assert.equal(fresh.conversation.length, round + 1);
+    assert.equal(fresh.conversation.at(-1).text, undefined);
+    assert.equal(fresh.retryStatus, null);
+    assert.ok(fresh.draft.length && !fresh.options.length);
+    assert.ok(!JSON.stringify(fresh).includes(secret));
+    assert.equal(fresh.conversation.at(-1).reply.includes('No one shared a reason'), round === 2);
+  }
+});
+
 test('failed login and duplicate signup keep the guest; account login does not merge rooms', async t => {
   setup(t);
   const client = await boot();

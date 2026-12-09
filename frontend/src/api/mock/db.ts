@@ -38,7 +38,7 @@ export interface MockRoom {
   votes: { userId: string; optionId: string; accepted: boolean }[];
   feedback: { round: number; optionTitle: string; accepted: boolean; reason: string }[];
   winners: string[];
-  retrySummary: string | null;
+  retryStatus?: 'pending' | null;
   createdAt: number;
   updatedAt: number;
 }

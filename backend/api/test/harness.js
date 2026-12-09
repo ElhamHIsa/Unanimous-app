@@ -34,6 +34,7 @@ export async function setup(t) {
 	const db = new pg.Pool({ connectionString: databaseUrl });
 	let proc;
 	const mail = new Map();
+	const plannerCalls = [];
 	const sockets = new Set();
 	async function stop() {
 		if (proc && proc.exitCode === null && proc.signalCode === null) {
@@ -54,7 +55,7 @@ export async function setup(t) {
 	const port = await freePort();
 	const base = `http://127.0.0.1:${port}`;
 	const secret = randomBytes(32).toString("base64");
-	async function start() {
+	async function start({ stubPlanner = false } = {}) {
 		proc = spawn(process.execPath, ["--import", "./test/capture-mail.js", "src/server.ts"], {
 			env: {
 				...process.env,
@@ -68,12 +69,16 @@ export async function setup(t) {
 				RESEND_FROM_EMAIL: "sender@example.com",
 				// Never call paid AI / Maps APIs from tests (blank values win over backend/.env).
 				CLOUDFLARE_API_TOKEN: "",
-				GEMMA_API_KEY: "",
-				GOOGLE_MAPS_API_KEY: "",
+				GEMMA_API_KEY: stubPlanner ? "test-stub" : "",
+				GOOGLE_MAPS_API_KEY: stubPlanner ? "test-stub" : "",
 			},
 			stdio: ["ignore", "pipe", "inherit", "ipc"],
 		});
-		proc.on("message", ({ email, otp }) => {
+		proc.on("message", ({ email, otp, plannerCall }) => {
+			if (plannerCall) {
+				plannerCalls.push(plannerCall);
+				return;
+			}
 			const codes = mail.get(email) ?? [];
 			codes.push(otp);
 			mail.set(email, codes);
@@ -122,7 +127,7 @@ export async function setup(t) {
 		ws.on("close", () => sockets.delete(ws));
 		return ws;
 	}
-	return { db, start, stop, base, api, socket, mail };
+	return { db, start, stop, base, api, socket, mail, plannerCalls };
 }
 
 function cookieHeader(jar) {

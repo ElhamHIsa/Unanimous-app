@@ -1,6 +1,6 @@
 import { HttpError } from "../errors.ts";
 import { requireText } from "../validation.ts";
-import { requireMember, type Room } from "./room.ts";
+import { rememberOptions, requireMember, type Room } from "./room.ts";
 
 export function recordVote(
 	room: Room,
@@ -56,12 +56,11 @@ function resolveRound(room: Room) {
 		return;
 	}
 
-	const notes = room.feedback.filter((note) => note.round === room.round);
-	const rejects = notes.filter((note) => !note.accepted).length;
-	room.retrySummary = `No shared choice. Reasons submitted: ${rejects} for rejection, ${notes.length - rejects} for acceptance.`;
+	rememberOptions(room, room.options, true);
 	room.round++;
+	room.retry = { round: room.round, status: "pending" };
 	room.phase = "prompting";
 	room.options = [];
 	room.votes = [];
-	room.conversation = [];
+	room.draft = [];
 }

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { setup } from "./harness.js";
 
 test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, async (t) => {
-	const { api, start, stop, base, db, socket, mail } = await setup(t);
+	const { api, start, stop, base, db, socket, mail, plannerCalls } = await setup(t);
 	const auth = "/api/auth";
 	const credentials = (name) => ({
 		name, email: `${name}@example.com`, password: "a-test-password-42",
@@ -320,7 +320,7 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 			assert.deepEqual(voted.roster, roster);
 			assert.deepEqual(voted.ownVotes, [{ option: options[0].id, accepted: false }]);
 			assert.equal(voted.progress.cast, 2);
-			for (const privateField of ["conversation", "draft", "retrySummary"]) {
+			for (const privateField of ["conversation", "draft", "retrySummary", "retryStatus", "feedback"]) {
 				assert.equal(privateField in voted, false);
 			}
 			player = await upgrade(player, `${mode}-player`, playerMe, voted);
@@ -347,14 +347,97 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 				assert.equal(state.phase, "prompting");
 				assert.deepEqual(state.ownVotes, []);
 				assert.deepEqual(state.options, []);
-				const retry = await api("POST", path + "/prompt", host, { text: "More?" });
-				assert.match(retry.retrySummary, /Reasons submitted/);
+				const pending = await get(host);
+				assert.equal(pending.retryStatus, "pending");
+				assert.equal(pending.conversation[0].published, true);
+				assert.deepEqual(pending.conversation[0].ideas, options.map(({ title, details }) => ({ title, details })));
+				assert.equal(JSON.stringify(pending).includes("Demo"), false);
+				assert.equal("retrySummary" in pending, false);
+				assert.equal("retryStatus" in state, false);
+				await api("POST", path + "/retry", player, { round: 2 }, 403);
+				await api("POST", path + "/retry", host, { round: 1 }, 409);
+				await api("POST", path + "/prompt", host, { text: "Too early" }, 409);
+				await Promise.all([1, 2].map(() => api("POST", path + "/retry", host, { round: 2 })));
+				const retry = await api("POST", path + "/retry", host, { round: 2 });
+				assert.equal(retry.phase, "prompting");
+				assert.equal(retry.retryStatus, null);
+				assert.equal(retry.conversation.length, 2);
+				assert.match(retry.conversation[1].reply, /sample/);
+				assert.doesNotMatch(retry.conversation[1].reply, /no one shared/i);
+				assert.equal("text" in retry.conversation[1], false);
 				assert.notEqual(retry.draft[0].title, options[0].title);
-				assert.equal((await api("POST", path + "/cancel", host)).phase, "cancelled");
-				await api("POST", path + "/publish", host, undefined, 409);
+				const refined = await api("POST", path + "/prompt", host, { text: "More?" });
+				const next = await api("POST", path + "/publish", host);
+				assert.deepEqual(next.options, refined.draft);
+				assert.equal(next.conversation[1].published, undefined);
+				assert.equal(next.conversation[2].published, true);
+				for (const jar of [host, player]) for (const o of next.options)
+					await api("PUT", `${path}/votes/${o.id}`, jar, { accepted: false });
+				const third = await api("POST", path + "/retry", host, { round: 3 });
+				assert.deepEqual(third.conversation.slice(0, 3), next.conversation);
+				assert.match(third.conversation[3].reply, /no one shared a reason.*sample/i);
+				const final = await api("POST", path + "/publish", host);
+				for (const jar of [host, player]) for (const [i, o] of final.options.entries())
+					await api("PUT", `${path}/votes/${o.id}`, jar, { accepted: i === 0 });
+				assert.deepEqual((await get(player)).winners, [final.options[0].id]);
 			}
 		});
 	}
+
+	await t.test("retry uses the entire private planning history and recovers from provider failure", async () => {
+		const host = await guest(), player = await guest();
+		const room = await createRoom(host, "unanimous");
+		const path = `/rooms/${room.id}`;
+		await join(room, player);
+		await api("POST", path + "/start", host);
+		for (let i = 0; i < 8; i++) await api("POST", path + "/prompt", host, { text: `Planning turn #${i}` });
+		await api("POST", path + "/messages", player, { text: "private-chat-marker" }, 201);
+		const { options } = await api("POST", path + "/publish", host);
+		await stop();
+		await start({ stubPlanner: true });
+		try {
+			for (const jar of [host, player]) for (const [i, option] of options.entries()) {
+				const accepted = jar === host && i === 0;
+				await api("PUT", `${path}/votes/${option.id}`, jar, {
+					accepted, reason: accepted ? "private-approval-marker too far" : "Too loud for private-medical-marker",
+				});
+			}
+			const pending = await api("GET", path, host);
+			assert.equal(pending.retryStatus, "pending");
+			assert.deepEqual(plannerCalls, []);
+			const err = await api("POST", path + "/retry", host, { round: 2 }, 502);
+			assert.doesNotMatch(JSON.stringify(err), /provider-private/);
+			const failed = await api("GET", path, host);
+			assert.equal(failed.retryStatus, "failed");
+			assert.deepEqual(failed.conversation, pending.conversation);
+			const near = { latitude: 12, longitude: 34 };
+			const ready = await api("POST", path + "/retry", host, { round: 2, near });
+			assert.equal(ready.retryStatus, null);
+			assert.equal(ready.phase, "prompting");
+			assert.match(ready.conversation.at(-1).reply, /quieter/);
+			assert.doesNotMatch(JSON.stringify(ready), /private-medical-marker|private-approval-marker/);
+			const requests = plannerCalls.filter(call => call.kind === "generate");
+			assert.equal(requests.length, 2);
+			for (const { body } of requests) {
+				const prompt = body.contents[0].parts[0].text;
+				for (let i = 0; i < 8; i++) assert.ok(prompt.includes(`Planning turn #${i}`));
+				assert.match(prompt, /"published":true/);
+				assert.match(prompt, /Bring lunch to a park/);
+				assert.match(prompt, /"option":"Picnic","themes":\["quieter"\]/);
+			}
+			assert.doesNotMatch(JSON.stringify(plannerCalls), /private-|Too loud|closer|too far/);
+			assert.deepEqual(plannerCalls.at(-1).body.locationBias.circle.center, near);
+			const refined = await api("POST", path + "/prompt", host, { text: "More cafés" });
+			assert.equal(refined.conversation.length, 10);
+			assert.equal(plannerCalls.at(-1).body.locationBias, undefined);
+			const refinement = plannerCalls.filter(call => call.kind === "generate").at(-1).body.contents[0].parts[0].text;
+			assert.match(refinement, /Planning turn #0/);
+			assert.match(refinement, /quieter alternatives/);
+		} finally {
+			await stop();
+			await start();
+		}
+	});
 
 	await t.test("origin, membership, room scoping, reconnect and active session revocation", async () => {
 		const host = await guest(), player = new Map(), outsider = await guest();

@@ -93,7 +93,7 @@ function newRoom(decisionMode: MockRoom['decisionMode'], members: MockRoom['memb
     votes: [],
     feedback: [],
     winners: [],
-    retrySummary: null,
+    retryStatus: null,
     messages: [],
     createdAt: now,
     updatedAt: now,
@@ -105,6 +105,11 @@ function tally(room: MockRoom) {
   const counts = room.options.map((o) => room.votes.filter((v) => v.optionId === o.id && v.accepted).length);
   const target = room.decisionMode === 'unanimous' ? room.members.length : Math.max(...counts);
   return room.options.filter((_, i) => counts[i] === target).map((o) => o.id);
+}
+
+function needsRetry(room: MockRoom) {
+  return room.phase === 'prompting' && (room.retryStatus === 'pending' ||
+    (room.retryStatus === undefined && room.round > 1 && !room.draft.length && !room.conversation.length));
 }
 
 // The room as one user sees it (host-only fields only for the host), copied so screens can't edit the "database".
@@ -126,7 +131,7 @@ function snapshot(room: MockRoom, userId: string): Room {
   if (me.role === 'host') {
     view.conversation = room.conversation;
     view.draft = room.draft;
-    view.retrySummary = room.retrySummary;
+    view.retryStatus = needsRetry(room) ? 'pending' : null;
   }
 
   if (room.phase === 'completed') {
@@ -153,19 +158,34 @@ function touch(room: MockRoom) {
 // ---- the room's rules -----------------------------------------------------
 
 // The planning assistant answers a prompt with a fresh draft (each prompt replaces the draft).
-function suggest(room: MockRoom, asked: string) {
-  const ideas = IDEA_SETS[(room.round - 1 + room.conversation.length) % IDEA_SETS.length];
+function suggest(room: MockRoom, asked?: string) {
+  rememberOptions(room, room.draft, false);
+  const ideas = IDEA_SETS[room.conversation.length % IDEA_SETS.length];
+  const hadNotes = room.feedback.some((f) => f.round === room.round - 1 && !f.accepted);
   room.conversation.push({
-    text: asked,
-    reply: `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`,
+    ...(asked && { text: asked }),
+    reply: asked ? `Here are ${ideas.length} ideas for “${asked}”. Ask me to change anything, or tap Done to share them with the room.`
+      : `${hadNotes ? 'No shared choice this round.' : 'No one shared a reason this round.'} Here are some other demo options.`,
+    round: room.round,
+    ideas: ideas.map(([title, details]) => ({ title, details })),
   });
   room.draft = ideas.map(([title, details]) => ({ id: newId(), title, details, place: DEMO_PLACES[title] ?? null }));
+  room.retryStatus = null;
 }
 
 function publishDraft(room: MockRoom) {
   room.options = room.draft;
   room.draft = [];
   room.phase = 'voting';
+  rememberOptions(room, room.options, true);
+}
+
+function rememberOptions(room: MockRoom, options: MockRoom['options'], published: boolean) {
+  const turn = room.conversation.at(-1);
+  if (!turn || !options.length) return;
+  turn.ideas ??= options.map(({ title, details }) => ({ title, details }));
+  turn.round ??= room.round;
+  if (published) turn.published = true;
 }
 
 function recordVote(room: MockRoom, userId: string, optionId: string, accepted: boolean, reason?: string) {
@@ -183,16 +203,13 @@ function finishRound(room: MockRoom) {
     room.winners = winners;
     return;
   }
-  // No shared choice: same members, new round. Feedback is kept; options, votes and conversation are cleared.
-  const reasons = room.feedback.filter((f) => f.round === room.round);
-  const rejected = reasons.filter((f) => !f.accepted).length;
-  room.retrySummary = `No shared choice. Reasons submitted: ${rejected} for rejection, ${reasons.length - rejected} for acceptance.`;
+  rememberOptions(room, room.options, true); // Retain ballots published before turn history existed.
+  room.retryStatus = 'pending';
   room.phase = 'prompting';
   room.round += 1;
   room.options = [];
   room.draft = [];
   room.votes = [];
-  room.conversation = [];
 }
 
 // ---- chat -----------------------------------------------------------------
@@ -281,7 +298,7 @@ function scheduleBots(room: MockRoom) {
         botAct(
           room.id,
           (r) => r.phase === 'prompting' && r.draft.length === 0,
-          (r) => suggest(r, 'Something fun for this weekend, not too expensive'),
+          (r) => suggest(r, needsRetry(r) ? undefined : 'Something fun for this weekend, not too expensive'),
         ),
       );
     }
@@ -342,7 +359,7 @@ async function hostAction(roomId: string, action: 'start' | 'prompt' | 'publish'
     room.phase = 'cancelled';
   } else if (action === 'start' && room.phase === 'lobby') {
     room.phase = 'prompting';
-  } else if (action === 'prompt' && room.phase === 'prompting') {
+  } else if (action === 'prompt' && room.phase === 'prompting' && !needsRetry(room)) {
     suggest(room, requireText(text, 'text', 1000));
   } else if (action === 'publish' && room.phase === 'prompting' && room.draft.length) {
     publishDraft(room);
@@ -411,6 +428,18 @@ export const mockRooms = {
 
   start: (roomId) => hostAction(roomId, 'start'),
   prompt: (roomId, text) => hostAction(roomId, 'prompt', text),
+  async retry(roomId, round) {
+    const playerId = await actingPlayer();
+    const room = findRoom(roomId);
+    if (seat(room, playerId).role !== 'host') throw new ApiError(403, 'Host only');
+    if (room.phase !== 'prompting' || room.round !== round || round < 2)
+      throw new ApiError(409, 'Cannot retry in the current room state');
+    if (needsRetry(room)) {
+      suggest(room);
+      touch(room);
+    }
+    return snapshot(room, playerId);
+  },
   publish: (roomId) => hostAction(roomId, 'publish'),
   cancel: (roomId) => hostAction(roomId, 'cancel'),
 
