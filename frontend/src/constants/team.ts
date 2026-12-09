@@ -10,9 +10,9 @@ export interface TeamMember {
 // TODO(team): confirm every name, role and blurb before the demo.
 export const TEAM: TeamMember[] = [
   {
-    name: 'Elhman Isa',
-    role: 'Chief AI Innovation Architect',
-    blurb: 'Turning ambitious ideas into intelligent systems that actually work.',
+    name: 'Elham Isa',
+    role: 'Backend/AI Engineer',
+    blurb: 'Built the AI suggestions, the maps lookup, room chat, and other backend features',
   },
   {
     name: 'Roberto Pena',
@@ -21,13 +21,13 @@ export const TEAM: TeamMember[] = [
   },
   {
     name: 'Miles Plurad',
-    role: 'Senior Autonomous Systems Engineer',
-    blurb: 'Making machines smarter, workflows faster, and possibilities endless.',
+    role: 'Autonomous Systems Engineer',
+    blurb: 'Designed the system, built sign-in and shipped the whole thing to the cloud and authentication.',
   },
   {
     name: 'Felipe Balart',
-    role: 'Vice Senior Blockchain Manager',
-    blurb: 'I love creating cool solutions for everyday life',
+    role: 'Blockchain Manager',
+    blurb: 'Built the backend that keeps every room, vote and match in sync.',
   }
 ];
 
