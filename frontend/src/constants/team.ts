@@ -34,5 +34,5 @@ export const TEAM: TeamMember[] = [
 export const REPO_URL = 'https://github.com/ElhamHIsa/Unanimous-app';
 export const ISSUES_URL = `${REPO_URL}/issues`;
 
-// TODO(team): an inbox your team actually checks.
-export const CONTACT_EMAIL = 'FILL IN';
+// an inbox your team actually checks.
+export const CONTACT_EMAIL = 'contact@unanimous.dev';
