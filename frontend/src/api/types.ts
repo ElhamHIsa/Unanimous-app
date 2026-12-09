@@ -77,6 +77,15 @@ export interface RoomOption {
   place?: OptionPlace | null; // missing for ideas that aren't at a place (e.g. movie night at home)
 }
 
+// A room chat message (backend/api/src/rooms/room.ts).
+export interface RoomMessage {
+  id: string;
+  from: string; // sender's player id (compare with your own to tell your messages apart)
+  name: string; // sender's display name in this room
+  text: string;
+  sentAt: string; // ISO date, set by the server
+}
+
 export interface PromptTurn {
   text: string; // what the host asked
   reply: string; // what the planning assistant answered
@@ -92,6 +101,7 @@ export interface Room {
   roster: RosterMember[];
   options: RoomOption[]; // published options (visible to everyone while voting)
   winners: string[]; // option ids, once phase is "completed"
+  messages?: RoomMessage[]; // room chat, oldest first (the latest 200)
   ownVotes: { option: string; accepted: boolean }[];
   progress: { cast: number; required: number };
 
@@ -126,6 +136,8 @@ export interface RoomsApi {
   // near: the host's location, if shared, so suggestions are nearby. Not stored by the server.
   prompt(roomId: string, text: string, near?: LatLng): Promise<Room>;
   publish(roomId: string): Promise<Room>;
+  // Room chat: any member, any phase except cancelled. 1-500 characters.
+  sendMessage(roomId: string, text: string): Promise<Room>;
   vote(roomId: string, optionId: string, input: { accepted: boolean; reason?: string }): Promise<Room>;
   cancel(roomId: string): Promise<Room>;
   // Calls onChange whenever the room may have changed. Returns a function that stops listening.

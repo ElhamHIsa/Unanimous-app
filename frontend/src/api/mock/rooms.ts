@@ -2,7 +2,7 @@
 // Pretend players ("bots") join your rooms and vote, so you can test the whole flow alone.
 // Room code DEMO joins a practice room whose host is a bot, to test the guest side.
 import { ApiError } from '../client';
-import type { OptionPlace, Room, RoomsApi, RoomSummary } from '../types';
+import type { OptionPlace, Room, RoomMessage, RoomsApi, RoomSummary } from '../types';
 import { requirePlayer } from './auth';
 import { currentSession, db, delay, newId, ready, save, type MockRoom } from './db';
 
@@ -94,6 +94,7 @@ function newRoom(decisionMode: MockRoom['decisionMode'], members: MockRoom['memb
     feedback: [],
     winners: [],
     retrySummary: null,
+    messages: [],
     createdAt: now,
     updatedAt: now,
   };
@@ -118,6 +119,7 @@ function snapshot(room: MockRoom, userId: string): Room {
     roster: room.members.map(({ userId: id, displayName, role }) => ({ id, displayName, role })),
     options: room.options,
     winners: room.winners,
+    messages: room.messages ?? [],
     ownVotes: room.votes.filter((v) => v.userId === userId).map((v) => ({ option: v.optionId, accepted: v.accepted })),
     progress: { cast: room.votes.length, required: room.options.length * room.members.length },
   };
@@ -191,6 +193,41 @@ function finishRound(room: MockRoom) {
   room.draft = [];
   room.votes = [];
   room.conversation = [];
+}
+
+// ---- chat -----------------------------------------------------------------
+
+const KEPT_MESSAGES = 200;
+const BOT_REPLIES = [
+  'Sounds good to me!',
+  'I’m in 👍',
+  'Anything cheap works for me.',
+  'Can we go somewhere close?',
+  'Ooh, I like that idea.',
+  'I can be there by 7.',
+  'Haha yes',
+];
+
+function addMessage(room: MockRoom, from: MockRoom['members'][number], text: string) {
+  const message: RoomMessage = { id: newId(), from: from.userId, name: from.displayName, text, sentAt: new Date().toISOString() };
+  room.messages = [...(room.messages ?? []), message].slice(-KEPT_MESSAGES);
+  return message;
+}
+
+// A pretend player answers a real person's message, so chat can be tried alone.
+function botReply(room: MockRoom, after: RoomMessage) {
+  const bots = room.members.filter((m) => m.isBot);
+  if (!bots.length) return;
+  later(`${room.id}:chat:${after.id}`, 1500 + Math.random() * 1500, () =>
+    botAct(
+      room.id,
+      (r) => r.phase !== 'cancelled' && r.messages?.at(-1)?.id === after.id, // nobody has spoken since
+      (r) => {
+        const bot = bots[Math.floor(Math.random() * bots.length)];
+        addMessage(r, bot, BOT_REPLIES[Math.floor(Math.random() * BOT_REPLIES.length)]);
+      },
+    ),
+  );
 }
 
 // ---- bots -----------------------------------------------------------------
@@ -376,6 +413,17 @@ export const mockRooms = {
   prompt: (roomId, text) => hostAction(roomId, 'prompt', text),
   publish: (roomId) => hostAction(roomId, 'publish'),
   cancel: (roomId) => hostAction(roomId, 'cancel'),
+
+  async sendMessage(roomId, text) {
+    const playerId = await actingPlayer(150);
+    const room = findRoom(roomId);
+    const me = seat(room, playerId); // 403 for non-members
+    if (room.phase === 'cancelled') throw new ApiError(409, 'This room was cancelled');
+    const message = addMessage(room, me, requireText(text, 'text', 500));
+    touch(room);
+    botReply(room, message);
+    return snapshot(room, playerId);
+  },
 
   async vote(roomId, optionId, { accepted, reason }) {
     const playerId = await actingPlayer(150);

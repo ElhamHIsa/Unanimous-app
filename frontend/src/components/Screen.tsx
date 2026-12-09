@@ -1,10 +1,16 @@
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, layout, spacing } from '@/constants/theme';
 import { useResponsive } from '@/hooks/useResponsive';
 
 type Tone = 'yellow' | 'cream' | 'navy';
+
+// Set by a layout that draws something along the bottom of the window (the room layout):
+//   bar: a docked bar keeps clear of the home indicator itself, so screens don't add a bottom gap too;
+//   overlay: height of a footer floating over the screen (the glass room-chat footer), so screens can
+//   scroll their last content clear of it.
+export const BottomChromeContext = createContext({ bar: false, overlay: 0 });
 
 const backgrounds: Record<Tone, string> = {
   yellow: colors.yellow,
@@ -22,6 +28,7 @@ interface ScreenProps {
 
 export default function Screen({ children, tone = 'yellow', center = false, wide = false, scroll = true }: ScreenProps) {
   const { isDesktop, isSmallPhone } = useResponsive();
+  const bottom = useContext(BottomChromeContext);
 
   const contentStyle = [
     styles.content,
@@ -30,12 +37,13 @@ export default function Screen({ children, tone = 'yellow', center = false, wide
       maxWidth: wide && isDesktop ? layout.wideContentWidth : layout.maxContentWidth,
       paddingHorizontal: isSmallPhone ? spacing.lg : spacing.xxl,
       paddingTop: isDesktop ? spacing.xxxl : spacing.xl,
+      ...(bottom.overlay > 0 && { paddingBottom: spacing.xxl + bottom.overlay }),
     },
   ];
   const body = <View style={contentStyle}>{children}</View>;
 
   return (
-    <SafeAreaView edges={['top', 'bottom']} style={[styles.root, { backgroundColor: backgrounds[tone] }]}>
+    <SafeAreaView edges={bottom.bar || bottom.overlay > 0 ? ['top'] : ['top', 'bottom']} style={[styles.root, { backgroundColor: backgrounds[tone] }]}>
       {/* Moves content up when the on-screen keyboard opens (phones only) */}
       <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'web' ? undefined : 'padding'}>
         {scroll ? (

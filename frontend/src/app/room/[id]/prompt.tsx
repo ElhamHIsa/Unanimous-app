@@ -16,6 +16,7 @@ import Screen from '@/components/Screen';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { useDeviceLocation } from '@/hooks/useDeviceLocation';
 import { formatCode, useRoom } from '@/room/RoomProvider';
+import { RoomChatButton } from '@/room/RoomChatButton';
 
 const STARTERS = ['Dinner for 6, under $20 each', 'Something outdoors this Saturday', 'Indoors and a little adventurous'];
 const FOLLOW_UPS = ['Make it cheaper', 'Somewhere closer', 'Make it an indoor event'];
@@ -107,6 +108,7 @@ export default function PromptScreen() {
           </View>
           <PresencePill roster={room.roster} />
         </View>
+        <RoomChatButton />
 
         <LocationPrompt reason="to suggest places near you" />
 

@@ -2,7 +2,7 @@
 // Web: also saved to localStorage, so refreshing the page keeps accounts and rooms.
 // Phones: resets when the app fully reloads.
 import { Platform } from 'react-native';
-import type { DecisionMode, PromptTurn, RoomOption, RoomPhase } from '../types';
+import type { DecisionMode, PromptTurn, RoomMessage, RoomOption, RoomPhase } from '../types';
 import { verifier } from './credentials';
 
 export interface MockUser {
@@ -32,6 +32,7 @@ export interface MockRoom {
   round: number;
   members: MockMember[];
   conversation: PromptTurn[];
+  messages?: RoomMessage[]; // room chat; optional for demo rooms saved before chat existed
   draft: RoomOption[];
   options: RoomOption[];
   votes: { userId: string; optionId: string; accepted: boolean }[];

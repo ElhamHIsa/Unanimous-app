@@ -8,6 +8,8 @@ import { requireText } from "../validation.ts";
 type Option = { id: string; title: string; details: string; place?: Place | null };
 type Seat = { id: string; displayName: string; role: "host" | "guest" };
 type Vote = { user: string; option: string; accepted: boolean };
+// A chat message between room members. name is copied so it still shows if the roster changes.
+export type Message = { id: string; from: string; name: string; text: string; sentAt: string };
 type Feedback = {
 	round: number;
 	title: string;
@@ -29,6 +31,7 @@ export type Room = {
 	feedback: Feedback[];
 	retrySummary: string | null;
 	winners: string[];
+	messages?: Message[]; // optional: rooms created before chat existed have none
 };
 
 export function newRoom(
@@ -54,6 +57,7 @@ export function newRoom(
 		feedback: [],
 		retrySummary: null,
 		winners: [],
+		messages: [],
 	};
 }
 
@@ -147,4 +151,22 @@ export function cancelRoom(room: Room, playerId: string) {
 	if (room.phase === "completed")
 		throw new HttpError(409, "Cannot cancel in the current room state");
 	room.phase = "cancelled";
+}
+
+export const MESSAGE_LIMIT = 500; // characters per message
+export const KEPT_MESSAGES = 200; // older messages are dropped so the room stays small
+
+// Any member can chat in any phase, except once the host has cancelled the room.
+export function postMessage(room: Room, playerId: string, text: unknown) {
+	const seat = requireMember(room, playerId);
+	if (room.phase === "cancelled")
+		throw new HttpError(409, "This room was cancelled");
+	const message: Message = {
+		id: randomUUID(),
+		from: playerId,
+		name: seat.displayName,
+		text: requireText(text, "text", MESSAGE_LIMIT),
+		sentAt: new Date().toISOString(),
+	};
+	room.messages = [...(room.messages ?? []), message].slice(-KEPT_MESSAGES);
 }

@@ -7,6 +7,7 @@ import {
 	cancelRoom,
 	joinRoom,
 	newRoom,
+	postMessage,
 	promptRoom,
 	publishDraft,
 	startRoom,
@@ -138,6 +139,15 @@ export function createRoomRoutes(notify: (roomId: string) => void) {
 			cancelRoom(room, playerId),
 		);
 		res.json(snapshot(room, playerId));
+	});
+
+	// Room chat. Body: { text } (1-500 characters). Everyone in the room is told to refresh.
+	router.post("/:id/messages", async (req, res) => {
+		const playerId = res.locals.playerId;
+		const room = await updateAndNotify("id", req.params.id, (room) =>
+			postMessage(room, playerId, req.body?.text),
+		);
+		res.status(201).json(snapshot(room, playerId));
 	});
 
 	router.put("/:id/votes/:optionId", async (req, res) => {

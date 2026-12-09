@@ -15,6 +15,7 @@ export function snapshot(room: Room, playerId: string) {
 		roster: room.roster,
 		options: room.options,
 		winners: room.winners,
+		messages: room.messages ?? [],
 		ownVotes,
 		progress: {
 			cast: room.votes.length,

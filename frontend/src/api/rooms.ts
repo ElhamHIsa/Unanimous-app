@@ -17,6 +17,7 @@ const httpRooms: RoomsApi = {
   prompt: (id, text, near) => post(roomPath(id, 'prompt'), { text, near }),
   publish: (id) => post(roomPath(id, 'publish')),
   cancel: (id) => post(roomPath(id, 'cancel')),
+  sendMessage: (id, text) => post(roomPath(id, 'messages'), { text }),
   vote: (id, optionId, body) =>
     apiFetch<Room>(`${roomPath(id, 'votes')}/${encodeURIComponent(optionId)}`, { method: 'PUT', body }),
   subscribe: (id, onChange, onError) => {

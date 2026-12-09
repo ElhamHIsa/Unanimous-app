@@ -1,18 +1,26 @@
 // Layout for every screen inside one room: loads the room once, keeps it live,
 // and moves everyone to the right screen when the room's phase changes.
 import { Link, Stack, useFocusEffect, useLocalSearchParams, useRouter, useSegments, type Href } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Room } from '@/api/types';
 import { useSession } from '@/auth/SessionProvider';
 import { CenteredMessage } from '@/components/CenteredMessage';
+import { BottomChromeContext } from '@/components/Screen';
 import { colors, spacing } from '@/constants/theme';
+import { ChatFooter } from '@/room/ChatFooter';
 import { RoomProvider, useRoom } from '@/room/RoomProvider';
 
-type RoomScreen = 'index' | 'prompt' | 'options' | 'swipe' | 'option' | 'decisions' | 'results';
+type RoomScreen = 'index' | 'prompt' | 'options' | 'swipe' | 'option' | 'decisions' | 'results' | 'chat';
 
 // Which screens make sense in each phase. The first one is where people get sent.
+// The chat is open in every phase.
 function screensFor(room: Room, isHost: boolean): RoomScreen[] {
+  return [...phaseScreens(room, isHost), 'chat'];
+}
+
+function phaseScreens(room: Room, isHost: boolean): RoomScreen[] {
   switch (room.phase) {
     case 'lobby':
     case 'cancelled':
@@ -49,6 +57,8 @@ function PhaseRouter() {
 function RoomScreens() {
   const { roomId, room, error, refresh } = useRoom();
   const { user } = useSession();
+  const segments = useSegments() as string[];
+  const [footerHeight, setFooterHeight] = useState(0);
   if (error) {
     return (
       <>
@@ -61,11 +71,21 @@ function RoomScreens() {
       </>
     );
   }
+  const showUpgrade = !!room && !!user?.isGuest;
+  // The glass chat footer, except on screens with their own text box at the bottom
+  // (the chat itself, and the host's AI planning chat, which has a Room chat button instead).
+  const showFooter = !!room && segments[2] !== 'chat' && segments[2] !== 'prompt';
+  const bottom = { bar: showUpgrade && !showFooter, overlay: showFooter ? footerHeight : 0 };
   return (
     <>
-      <PhaseRouter />
-      <Stack screenOptions={{ headerShown: false }} />
-      {room && user?.isGuest && (
+      <View style={{ flex: 1 }}>
+        <BottomChromeContext.Provider value={bottom}>
+          <PhaseRouter />
+          <Stack screenOptions={{ headerShown: false }} />
+        </BottomChromeContext.Provider>
+        {showFooter && <ChatFooter showUpgrade={showUpgrade} onHeight={setFooterHeight} />}
+      </View>
+      {showUpgrade && !showFooter && (
         <SafeAreaView edges={['bottom']} style={{ backgroundColor: colors.cream }}>
           <Link href={{ pathname: '/account/upgrade', params: { roomId } }}
             style={{ padding: spacing.md, textAlign: 'center', color: colors.brown, textDecorationLine: 'underline' }}>

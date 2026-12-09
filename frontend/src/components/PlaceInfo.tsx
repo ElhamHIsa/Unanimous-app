@@ -12,9 +12,10 @@ interface PlacePhotoProps {
   style?: StyleProp<ViewStyle>;
   linkCredit?: boolean; // make the credit a link (not on the swipe card, where taps are drags)
   children?: React.ReactNode; // overlays, e.g. the ACCEPT / REJECT stamps
+  creditAt?: 'top' | 'bottom'; // top when text is laid over the bottom of the photo
 }
 
-export function PlacePhoto({ place, height, style, linkCredit = false, children }: PlacePhotoProps) {
+export function PlacePhoto({ place, height, style, linkCredit = false, children, creditAt = 'bottom' }: PlacePhotoProps) {
   if (!place.photoUrl) return null;
   const author = place.photoAuthor;
   return (
@@ -28,7 +29,7 @@ export function PlacePhoto({ place, height, style, linkCredit = false, children 
       {children}
       {author && (
         <Text
-          style={styles.credit}
+          style={[styles.credit, creditAt === 'top' ? styles.creditTop : styles.creditBottom]}
           numberOfLines={1}
           accessibilityRole={linkCredit ? 'link' : undefined}
           onPress={linkCredit ? () => Linking.openURL(author.profileUrl) : undefined}
@@ -42,7 +43,7 @@ export function PlacePhoto({ place, height, style, linkCredit = false, children 
 
 interface PlaceFactsProps {
   place: OptionPlace | null | undefined;
-  tone?: 'light' | 'dark'; // dark = on a navy background
+  tone?: 'light' | 'dark' | 'photo'; // dark = on a navy background, photo = over a photo
 }
 
 /** "$10–20 · 1.2 mi away · ★ 4.6". Distance only appears if this phone shared its location. */
@@ -57,11 +58,11 @@ export function PlaceFacts({ place, tone = 'light' }: PlaceFactsProps) {
   ].filter((fact): fact is string => !!fact);
   if (facts.length === 0) return null;
 
-  const dark = tone === 'dark';
+  const dark = tone !== 'light';
   return (
     <View style={styles.facts}>
       {facts.map((fact) => (
-        <View key={fact} style={[styles.chip, dark ? styles.chipDark : styles.chipLight]}>
+        <View key={fact} style={[styles.chip, tone === 'photo' ? styles.chipPhoto : dark ? styles.chipDark : styles.chipLight]}>
           <Text style={[styles.chipText, { color: dark ? colors.white : colors.navy }]}>{fact}</Text>
         </View>
       ))}
@@ -74,7 +75,6 @@ const styles = StyleSheet.create({
   credit: {
     position: 'absolute',
     right: spacing.sm,
-    bottom: spacing.sm,
     maxWidth: '70%',
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,
@@ -85,9 +85,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.regular,
     fontSize: 11,
   },
+  creditTop: { top: spacing.sm },
+  creditBottom: { bottom: spacing.sm },
   facts: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   chip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
   chipLight: { backgroundColor: colors.sky },
   chipDark: { backgroundColor: colors.borderOnNavy },
+  chipPhoto: { backgroundColor: 'rgba(255, 255, 255, 0.2)' },
   chipText: { fontFamily: fonts.semibold, fontSize: 13 },
 });

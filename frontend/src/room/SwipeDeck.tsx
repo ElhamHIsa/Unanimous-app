@@ -1,8 +1,10 @@
-// The option card you swipe (Figma "Option - Big Picture View") and the buttons under it.
+// The option card you swipe: the place's photo fills the card, with its name and facts on a dark fade
+// at the bottom and round Reject / Details / Accept buttons over the photo.
 // Drag right = accept, left = reject, up = more details. Works with touch and mouse;
 // on web, the ← → ↑ keys work too.
 import { useEffect, useMemo, useState } from 'react';
-import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { Animated, PanResponder, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import type { RoomOption } from '@/api/types';
 import { initials } from '@/components/Avatar';
 import { PlaceFacts, PlacePhoto } from '@/components/PlaceInfo';
@@ -10,7 +12,6 @@ import { colors, fonts, spacing } from '@/constants/theme';
 
 const SWIPE_X = 120; // drag this far sideways to decide
 const SWIPE_UP = 100; // drag this far up to open details
-const PHOTO_HEIGHT = 300; // the place's photo, shown big
 
 function flyOut(position: Animated.ValueXY, accepted: boolean, done: () => void) {
   Animated.timing(position, {
@@ -33,6 +34,9 @@ interface SwipeDeckProps {
 
 export function SwipeDeck({ option, disabled = false, onDecide, onDetails }: SwipeDeckProps) {
   const [position] = useState(() => new Animated.ValueXY());
+  // As tall as the screen allows, leaving room for the header above and the chat footer below.
+  const { height: windowHeight } = useWindowDimensions();
+  const cardHeight = Math.round(Math.min(640, Math.max(400, windowHeight - 300)));
 
   // Rebuilt only when these props change, never during a drag (the card moves through Animated, not state).
   const responder = useMemo(
@@ -90,56 +94,65 @@ export function SwipeDeck({ option, disabled = false, onDecide, onDetails }: Swi
     </>
   );
 
+  const photo = option.place?.photoUrl ? option.place : null;
+
   return (
     <View>
       <Animated.View
         {...responder.panHandlers}
-        accessible
-        accessibilityLabel={`${option.title}. ${option.details}`}
-        accessibilityHint="Swipe right to accept, left to reject, or up for more details. Or use the buttons below."
-        style={[styles.card, { transform: [{ translateX: position.x }, { translateY: position.y }, { rotate }] }]}
+        style={[styles.card, { height: cardHeight, transform: [{ translateX: position.x }, { translateY: position.y }, { rotate }] }]}
       >
-        {option.place?.photoUrl ? (
-          // The place's photo, big. The stamps sit on top of it.
-          <PlacePhoto place={option.place} height={PHOTO_HEIGHT}>
-            {stamps}
-          </PlacePhoto>
-        ) : (
-          <View style={styles.hero}>
-            <Text style={styles.heroText}>{initials(option.title)}</Text>
-            {stamps}
+        <View
+          style={StyleSheet.absoluteFill}
+          accessible
+          accessibilityLabel={`${option.title}. ${option.details}`}
+          accessibilityHint="Swipe right to accept, left to reject, or up for more details. Or use the buttons on the card."
+        >
+          {photo ? (
+            <PlacePhoto place={photo} height={cardHeight} creditAt="top" style={StyleSheet.absoluteFill} />
+          ) : (
+            <LinearGradient colors={[colors.sky, colors.borderOnNavy]} style={[StyleSheet.absoluteFill, styles.noPhoto]}>
+              <Text style={styles.noPhotoText}>{initials(option.title)}</Text>
+            </LinearGradient>
+          )}
+
+          {/* Darkens the bottom of the photo so the white text stays readable. */}
+          <LinearGradient
+            colors={['transparent', 'rgba(0, 0, 0, 0.55)', 'rgba(0, 0, 0, 0.9)']}
+            locations={[0, 0.45, 1]}
+            style={styles.fade}
+            pointerEvents="none"
+          />
+
+          <View style={styles.info}>
+            <Text style={styles.title} numberOfLines={2}>{option.title}</Text>
+            <PlaceFacts place={option.place} tone="photo" />
+            <Text style={styles.details} numberOfLines={2}>
+              {option.details}
+            </Text>
           </View>
-        )}
-        <View style={styles.body}>
-          <Text style={styles.eyebrow}>ON THE LIST</Text>
-          <Text style={styles.title}>{option.title}</Text>
-          <PlaceFacts place={option.place} tone="dark" />
-          <Text style={styles.details} numberOfLines={4}>
-            {option.details}
-          </Text>
+
+          {stamps}
+        </View>
+
+        <View style={styles.actions}>
+          <ActionButton
+            kind="reject"
+            label="Reject"
+            hint="Same as swiping left"
+            disabled={disabled}
+            onPress={() => flyOut(position, false, () => onDecide(false))}
+          />
+          <ActionButton kind="details" label="More details" hint="Same as swiping up" disabled={disabled} onPress={onDetails} />
+          <ActionButton
+            kind="accept"
+            label="Accept"
+            hint="Same as swiping right"
+            disabled={disabled}
+            onPress={() => flyOut(position, true, () => onDecide(true))}
+          />
         </View>
       </Animated.View>
-
-      <View style={styles.divider} />
-      <Text style={styles.question}>Is this a yes for you?</Text>
-
-      <View style={styles.actions}>
-        <ActionButton
-          kind="reject"
-          label="Reject"
-          hint="Swipe left"
-          disabled={disabled}
-          onPress={() => flyOut(position, false, () => onDecide(false))}
-        />
-        <ActionButton kind="details" label="More details" hint="Swipe up" disabled={disabled} onPress={onDetails} />
-        <ActionButton
-          kind="accept"
-          label="Accept"
-          hint="Swipe right"
-          disabled={disabled}
-          onPress={() => flyOut(position, true, () => onDecide(true))}
-        />
-      </View>
 
       {Platform.OS === 'web' && <Text style={styles.keyHint}>Keyboard: ← reject · → accept · ↑ details</Text>}
     </View>
@@ -147,9 +160,9 @@ export function SwipeDeck({ option, disabled = false, onDecide, onDetails }: Swi
 }
 
 const ACTIONS = {
-  reject: { symbol: '←', circle: colors.rejectTint, symbolColor: colors.reject, labelColor: colors.errorOnNavy },
-  details: { symbol: '↑', circle: colors.sky, symbolColor: colors.navy, labelColor: colors.sky },
-  accept: { symbol: '→', circle: colors.acceptTint, symbolColor: colors.acceptDark, labelColor: colors.accept },
+  reject: { symbol: '✕', size: 60, color: colors.reject },
+  details: { symbol: '↑', size: 48, color: colors.white },
+  accept: { symbol: '♥', size: 60, color: colors.accept },
 } as const;
 
 interface ActionButtonProps {
@@ -160,22 +173,25 @@ interface ActionButtonProps {
   onPress: () => void;
 }
 
+// A round, see-through button over the photo.
 function ActionButton({ kind, label, hint, disabled, onPress }: ActionButtonProps) {
   const look = ACTIONS[kind];
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityHint={hint}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.action, pressed && styles.pressed]}
+      hitSlop={6}
+      style={({ pressed }) => [
+        styles.circle,
+        { width: look.size, height: look.size, borderRadius: look.size / 2 },
+        pressed && styles.pressed,
+      ]}
     >
-      <View style={[styles.circle, { backgroundColor: look.circle }]}>
-        <Text style={[styles.symbol, { color: look.symbolColor }]}>{look.symbol}</Text>
-      </View>
-      <Text style={[styles.actionLabel, { color: look.labelColor }]}>{label}</Text>
-      <Text style={styles.actionHint}>{hint}</Text>
+      <Text style={[styles.symbol, { color: look.color, fontSize: look.size * 0.42 }]}>{look.symbol}</Text>
     </Pressable>
   );
 }
@@ -183,36 +199,47 @@ function ActionButton({ kind, label, hint, disabled, onPress }: ActionButtonProp
 const styles = StyleSheet.create({
   card: {
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: colors.borderOnNavy,
-    borderRadius: 24,
+    borderRadius: 28,
     backgroundColor: colors.inputOnNavy,
   },
-  hero: { height: 170, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.sky },
-  heroText: { fontFamily: fonts.bold, fontSize: 56, color: colors.navy },
-  stamp: { position: 'absolute', top: spacing.lg, backgroundColor: 'rgba(255, 255, 255, 0.85)', paddingHorizontal: 10, paddingVertical: 4, borderWidth: 3, borderRadius: 8 },
+  noPhoto: { alignItems: 'center', justifyContent: 'center', paddingBottom: 160 },
+  noPhotoText: { fontFamily: fonts.bold, fontSize: 72, color: colors.navy },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '60%' },
+  info: { position: 'absolute', left: 20, right: 20, bottom: 104, gap: spacing.sm },
+  title: { fontFamily: fonts.bold, fontSize: 24, lineHeight: 30, color: colors.white },
+  details: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21, color: 'rgba(255, 255, 255, 0.85)' },
+
+  stamp: {
+    position: 'absolute',
+    top: 56,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 3,
+    borderRadius: 8,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
+  },
   acceptStamp: { left: spacing.lg, borderColor: colors.acceptDark, transform: [{ rotate: '-12deg' }] },
   rejectStamp: { right: spacing.lg, borderColor: colors.reject, transform: [{ rotate: '12deg' }] },
   stampText: { fontFamily: fonts.bold, fontSize: 20, letterSpacing: 2 },
-  body: { padding: 20, gap: 8 },
-  eyebrow: { fontFamily: fonts.semibold, fontSize: 11, letterSpacing: 1.6, color: colors.sky },
-  title: { fontFamily: fonts.bold, fontSize: 28, lineHeight: 36, color: colors.white },
-  details: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 23, color: colors.sky },
 
-  divider: { height: 1, marginTop: spacing.xl, backgroundColor: colors.borderOnNavy },
-  question: {
-    marginTop: spacing.lg,
-    fontFamily: fonts.medium,
-    fontSize: 15,
-    color: colors.white,
-    textAlign: 'center',
+  actions: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 24,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 28,
   },
-  actions: { flexDirection: 'row', justifyContent: 'space-between', marginTop: spacing.lg },
-  action: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: spacing.xs },
-  circle: { width: 64, height: 64, borderRadius: 32, alignItems: 'center', justifyContent: 'center' },
-  symbol: { fontFamily: fonts.medium, fontSize: 30, lineHeight: 36 },
-  actionLabel: { marginTop: spacing.xs, fontFamily: fonts.semibold, fontSize: 14 },
-  actionHint: { fontFamily: fonts.regular, fontSize: 12, color: colors.sky },
-  pressed: { opacity: 0.75 },
+  circle: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  },
+  symbol: { fontFamily: fonts.bold },
+  pressed: { opacity: 0.7, transform: [{ scale: 0.94 }] },
   keyHint: { marginTop: spacing.lg, fontFamily: fonts.regular, fontSize: 12, color: colors.mutedOnNavy, textAlign: 'center' },
 });

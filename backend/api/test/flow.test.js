@@ -401,6 +401,36 @@ test("Better Auth room flows against disposable Postgres", { timeout: 90000 }, a
 		await close(otherWs);
 	});
 
+	await t.test("room chat: members post, everyone sees and is notified, outsiders cannot", async () => {
+		const host = await guest();
+		const friend = await guest();
+		const outsider = await guest();
+		const room = await createRoom(host);
+		await join(room, friend, "Jo");
+		const path = `/rooms/${room.id}`;
+
+		const ws = await open(path, friend);
+		const live = socketEvent(ws, "message");
+		const sent = await api("POST", `${path}/messages`, host, { text: "  Pizza or tacos?  " }, 201);
+		assert.deepEqual(JSON.parse((await live)[0]), notice);
+		assert.equal(sent.messages.length, 1);
+		assert.equal(sent.messages[0].text, "Pizza or tacos?");
+		assert.equal(sent.messages[0].name, "Host");
+
+		await api("POST", `${path}/messages`, friend, { text: "Tacos!" }, 201);
+		const seen = await api("GET", path, friend);
+		assert.deepEqual(seen.messages.map((m) => [m.name, m.text]), [["Host", "Pizza or tacos?"], ["Jo", "Tacos!"]]);
+		assert.equal(seen.messages[1].from, (await me(friend)).playerId);
+
+		await api("POST", `${path}/messages`, outsider, { text: "let me in" }, 403);
+		await api("POST", `${path}/messages`, host, { text: "   " }, 400);
+		await api("POST", `${path}/messages`, host, { text: "x".repeat(501) }, 400);
+		await api("POST", `${path}/cancel`, host);
+		await api("POST", `${path}/messages`, friend, { text: "too late" }, 409);
+		assert.equal((await api("GET", path, host)).messages.length, 2);
+		await close(ws);
+	});
+
 	await t.test("session expiration closes idle sockets and denies cookie replay", async () => {
 		const host = await guest();
 		const room = await createRoom(host);

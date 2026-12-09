@@ -37,6 +37,24 @@ function lanAddress(): string {
 const host = lanAddress();
 const publicUrl = web ? "http://localhost:8080" : `http://${host}:${API_PORT}`;
 
+// A second copy (e.g. in another terminal) would crash with an unhelpful error; say what's wrong instead.
+async function portInUse(port: number): Promise<boolean> {
+	const { createServer } = await import("node:net");
+	return new Promise((resolve) => {
+		const probe = createServer()
+			.once("error", () => resolve(true))
+			.once("listening", () => probe.close(() => resolve(false)))
+			.listen(port);
+	});
+}
+for (const [port, what] of [[DB_PORT, "the local database"], [API_PORT, "the API"]] as const) {
+	if (await portInUse(port)) {
+		console.error(`Port ${port} (${what}) is already in use: the backend is probably already running in another terminal.`);
+		console.error(`Stop that one with Ctrl+C, or find it with: lsof -i :${port}`);
+		process.exit(1);
+	}
+}
+
 const dbDir = `${devDir}db`;
 const postgres = new EmbeddedPostgres({
 	databaseDir: dbDir,
